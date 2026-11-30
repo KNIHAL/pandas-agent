@@ -14,6 +14,22 @@ from tool_gateway import ToolContract, ToolGateway
 from .messages import ToolSpec
 
 
+def _strip_titles(node):
+    """Drop pydantic's auto-generated `"title": "Some Name"` annotations from a
+    JSON schema. They carry no information for the model but are sent on every
+    LLM call. A *property* literally named "title" (its value is a schema
+    dict, not a string) is kept."""
+    if isinstance(node, dict):
+        return {
+            k: _strip_titles(v)
+            for k, v in node.items()
+            if not (k == "title" and isinstance(v, str))
+        }
+    if isinstance(node, list):
+        return [_strip_titles(x) for x in node]
+    return node
+
+
 def tool_spec_from_contract(contract: ToolContract) -> ToolSpec:
     """Build the wire-format ToolSpec an LLMProvider needs from a ToolContract.
 
@@ -25,7 +41,7 @@ def tool_spec_from_contract(contract: ToolContract) -> ToolSpec:
     return ToolSpec(
         name=contract.name,
         description=contract.purpose,
-        parameters=contract.input_schema.model_json_schema(),
+        parameters=_strip_titles(contract.input_schema.model_json_schema()),
     )
 
 

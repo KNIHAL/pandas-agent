@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from .context import ConversationContext
 from .llm_provider import LLMProvider, LLMProviderError
-from .messages import LLMResponse, Message, Role, ToolCallRequest, ToolSpec
+from .messages import LLMResponse, Message, Role, ToolCallRequest, ToolSpec, Usage
 
 # Provider errors that mean "the model produced an unusable tool call" (e.g.
 # Groq's 400 tool_use_failed for malformed JSON arguments). These are worth
@@ -30,6 +30,10 @@ _RETRY_NOTE = (
 
 class AgentLoopError(Exception):
     """Raised when the loop can't reach a final answer (e.g. max_iterations)."""
+
+
+class TokenBudgetExceeded(AgentLoopError):
+    """Raised when a run has used more than `max_total_tokens` and still wants to call tools."""
 
 
 @runtime_checkable
@@ -54,7 +58,15 @@ class AgentLoop:
         max_tokens: int = 4096,
         temperature: float = 0.0,
         max_provider_retries: int = 2,
+        max_tool_result_chars: int | None = 8000,
+        max_total_tokens: int | None = None,
     ) -> None:
+        # Cost guards: tool output goes back into the prompt on every later
+        # call, so one huge result is paid for repeatedly; and a run that keeps
+        # calling tools should be stoppable by budget.
+        self._max_tool_result_chars = max_tool_result_chars
+        self._max_total_tokens = max_total_tokens
+        self.usage = Usage()
         self._max_provider_retries = max_provider_retries
         self._provider = provider
         self._tool_executor = tool_executor
@@ -70,24 +82,49 @@ class AgentLoop:
         goes, then returns the final assistant Message.
         """
         limit = max_iterations if max_iterations is not None else self._max_iterations
+        self.usage = Usage()
 
         for _ in range(limit):
             response = self._complete_with_recovery(context)
+
+            response_usage = getattr(response, "usage", None)
+            if response_usage is not None:
+                self.usage = Usage(
+                    input_tokens=self.usage.input_tokens + (response_usage.input_tokens or 0),
+                    output_tokens=self.usage.output_tokens + (response_usage.output_tokens or 0),
+                )
 
             assistant_msg = context.add_assistant(content=response.content, tool_calls=response.tool_calls)
 
             if not response.tool_calls:
                 return assistant_msg
 
+            used = self.usage.input_tokens + self.usage.output_tokens
+            if self._max_total_tokens is not None and used > self._max_total_tokens:
+                raise TokenBudgetExceeded(
+                    f"Token budget exceeded: used {used} of {self._max_total_tokens} before reaching a final answer."
+                )
+
             for tool_call in response.tool_calls:
                 result = self._tool_executor.invoke(tool_call.name, tool_call.arguments)
                 context.add_tool_result(
                     tool_call_id=tool_call.id,
                     name=tool_call.name,
-                    content=self._result_to_content(result),
+                    content=self._truncate(self._result_to_content(result)),
                 )
 
         raise AgentLoopError(f"Exceeded max_iterations ({limit}) without a final answer.")
+
+    def _truncate(self, content: str) -> str:
+        limit = self._max_tool_result_chars
+        if limit is None or len(content) <= limit:
+            return content
+        omitted = len(content) - limit
+        return (
+            content[:limit]
+            + f"\n[truncated: {omitted} more characters omitted. Aggregate, filter, or select fewer rows/columns "
+            "instead of returning raw data.]"
+        )
 
     def _complete_with_recovery(self, context: ConversationContext) -> LLMResponse:
         """Call the provider; on a recoverable malformed-tool-call error, tell

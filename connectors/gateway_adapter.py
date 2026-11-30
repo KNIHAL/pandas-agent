@@ -39,6 +39,8 @@ from .contracts import (
 )
 from .registry import DatasetRegistry
 
+MAX_PREVIEW_ROWS = 200
+
 
 def make_connector_contracts(registry: DatasetRegistry, timeout_seconds: float = 30.0) -> list[ToolContract]:
     """Build all 12 connector ToolContracts (4 data-access + 8 data-quality)
@@ -47,7 +49,12 @@ def make_connector_contracts(registry: DatasetRegistry, timeout_seconds: float =
     # -- data access --------------------------------------------------------
 
     def query_data(inp: QueryDataInput) -> QueryDataOutput:
-        df = registry.query(inp.source, inp.entity, columns=inp.columns, filters=inp.filters, limit=inp.limit)
+        # Previews go straight into the prompt; clamp instead of failing so a
+        # model that asks for 100000 rows gets a bounded answer, not a wasted call.
+        df = registry.query(
+            inp.source, inp.entity, columns=inp.columns, filters=inp.filters,
+            limit=min(inp.limit, MAX_PREVIEW_ROWS),
+        )
         return QueryDataOutput(rows=df.to_dict(orient="records"), row_count=len(df))
 
     def fetch_dataset(inp: FetchDatasetInput) -> FetchDatasetOutput:
@@ -116,7 +123,7 @@ def make_connector_contracts(registry: DatasetRegistry, timeout_seconds: float =
         )
 
     return [
-        contract("query_data", "Run a bounded, ad-hoc query/preview against a connector source.",
+        contract("query_data", f"Run a bounded, ad-hoc query/preview against a connector source (max {MAX_PREVIEW_ROWS} rows).",
                   QueryDataInput, QueryDataOutput, query_data),
         contract("fetch_dataset", "Load a full result set from a connector into memory as a dataset_id handle.",
                   FetchDatasetInput, FetchDatasetOutput, fetch_dataset),
