@@ -22,6 +22,10 @@ import groq
 from ..llm_provider import LLMProvider, LLMProviderError
 from ..messages import LLMResponse, Message, Role, ToolCallRequest, ToolSpec, Usage
 
+# Groq retires models over time (llama-3.3-70b-versatile now returns 404), so
+# callers should pass `model` explicitly; this is only the fallback.
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+
 _FINISH_REASON_MAP = {
     "stop": "end_turn",
     "length": "max_tokens",
@@ -109,7 +113,7 @@ class GroqProvider(LLMProvider):
     def __init__(
         self,
         api_key: str | None = None,
-        model: str = "llama-3.3-70b-versatile",
+        model: str = DEFAULT_MODEL,
         client: groq.Groq | None = None,
     ) -> None:
         self._model = model
