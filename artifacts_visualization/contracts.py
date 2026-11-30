@@ -9,13 +9,44 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class ChartColumn(BaseModel):
-    name: str
-    type: Literal["string", "number"]
-    examples: list
+    """One column of chart data.
+
+    The generators read `type` and `examples` (an old name: it holds the real
+    data, not samples). LLMs repeatedly sent `values` or omitted `type`, which
+    providers rejected at the schema level, so only `name` is required here;
+    `values` is the documented field, `examples` stays as an alias, and `type`
+    is inferred when missing. After validation `type`, `values` and `examples`
+    are all populated, so the generators work unchanged.
+    """
+
+    name: str = Field(description="Column name, e.g. 'customer_state'.")
+    type: Literal["string", "number"] | None = Field(
+        default=None,
+        description="'string' for the labels column, 'number' for value columns. Inferred from the values if omitted.",
+    )
+    values: list | None = Field(
+        default=None,
+        description="The column's actual values in row order. Every column must have the same length.",
+    )
+    examples: list | None = Field(default=None, description="Alias of `values` (older name).")
+
+    @model_validator(mode="after")
+    def _resolve_values_and_type(self) -> "ChartColumn":
+        data = self.values if self.values is not None else self.examples
+        if data is None:
+            raise ValueError(f"Column '{self.name}' needs `values` (the column's data).")
+        self.values = data
+        self.examples = data
+        if self.type is None:
+            numeric = len(data) > 0 and all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) for v in data
+            )
+            self.type = "number" if numeric else "string"
+        return self
 
 
 class GenerateChartInput(BaseModel):
