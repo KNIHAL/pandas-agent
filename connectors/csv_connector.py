@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from ._paths import resolve_in_root
 from .base import Connector
 from .errors import EntityNotFoundError
 
@@ -30,8 +31,8 @@ class CSVConnector(Connector):
         return sorted(p.name for p in self._root.glob("*.csv"))
 
     def _resolve(self, entity: str) -> Path:
-        path = self._root / entity
-        if not path.is_file():
+        path = resolve_in_root(self._root, entity)
+        if path is None or not path.is_file() or path.suffix.lower() != ".csv":
             raise EntityNotFoundError(f"No CSV file '{entity}' under {self._root}.")
         return path
 
