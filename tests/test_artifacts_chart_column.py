@@ -35,7 +35,21 @@ def test_column_without_any_data_is_rejected():
         ChartColumn(name="empty")
 
 
-def test_json_schema_only_requires_name():
-    # Provider-side schema validation must not demand `type` or `examples`.
+def test_empty_values_rejected_with_actionable_message():
+    with pytest.raises(ValidationError) as exc:
+        ChartColumn(name="state", type="string", values=[])
+    assert "actual data" in str(exc.value)
+
+
+def test_missing_name_rejected_with_actionable_message():
+    # The model in real-data testing sent {type, values: []} with no name.
+    with pytest.raises(ValidationError) as exc:
+        ChartColumn(type="string", values=["SP"])
+    assert "needs a `name`" in str(exc.value)
+
+
+def test_json_schema_has_no_required_column_fields():
+    # Provider-side schema validation must not reject the call before our own
+    # validator can return a readable error to the model.
     schema = GenerateChartInput.model_json_schema()
-    assert schema["$defs"]["ChartColumn"]["required"] == ["name"]
+    assert "required" not in schema["$defs"]["ChartColumn"]

@@ -23,7 +23,7 @@ class ChartColumn(BaseModel):
     are all populated, so the generators work unchanged.
     """
 
-    name: str = Field(description="Column name, e.g. 'customer_state'.")
+    name: str | None = Field(default=None, description="Column name, e.g. 'customer_state'. Required.")
     type: Literal["string", "number"] | None = Field(
         default=None,
         description="'string' for the labels column, 'number' for value columns. Inferred from the values if omitted.",
@@ -36,9 +36,18 @@ class ChartColumn(BaseModel):
 
     @model_validator(mode="after")
     def _resolve_values_and_type(self) -> "ChartColumn":
+        # Validation lives here (not as required/minItems in the JSON schema) on
+        # purpose: providers such as Groq reject a schema-violating generation
+        # with a generic 400 the model can't learn from, whereas an error raised
+        # here comes back to the model as a readable tool result it can fix.
+        if not self.name:
+            raise ValueError("Every column needs a `name`.")
         data = self.values if self.values is not None else self.examples
-        if data is None:
-            raise ValueError(f"Column '{self.name}' needs `values` (the column's data).")
+        if not data:
+            raise ValueError(
+                f"Column '{self.name}' has no `values`. Pass the column's actual data "
+                "(e.g. the labels and numbers from your previous result), not an empty list."
+            )
         self.values = data
         self.examples = data
         if self.type is None:
