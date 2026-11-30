@@ -15,6 +15,7 @@ ExecutionBackend interface.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,8 @@ import psutil
 from .base import ExecutionBackend
 from .contracts import ExecutionRequest, ExecutionResult
 from .validator import CodeValidationError, validate
+
+_PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 
 
 class LocalExecutor(ExecutionBackend):
@@ -53,13 +56,24 @@ class LocalExecutor(ExecutionBackend):
                 encoding="utf-8",
             )
 
-            proc = subprocess.Popen(
-                [sys.executable, "-m", "execution_backend._worker", str(req_path), str(res_path)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            err_path = Path(tmp) / "stderr.txt"
+            # The worker is launched with `-m execution_backend._worker`, so the
+            # package root must be importable regardless of the caller's cwd
+            # (e.g. a desktop sidecar started from elsewhere).
+            env = dict(os.environ)
+            env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(_PACKAGE_ROOT), env.get("PYTHONPATH")]))
+            with open(err_path, "wb") as err_f:
+                proc = subprocess.Popen(
+                    [sys.executable, "-m", "execution_backend._worker", str(req_path), str(res_path)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=err_f,
+                    cwd=str(_PACKAGE_ROOT),
+                    env=env,
+                )
 
-            killed_reason = self._supervise(proc, request.limits.timeout_seconds, request.limits.max_memory_mb, start)
+                killed_reason = self._supervise(
+                    proc, request.limits.timeout_seconds, request.limits.max_memory_mb, start
+                )
             duration_ms = (time.monotonic() - start) * 1000
 
             if killed_reason == "TIMEOUT":
@@ -76,9 +90,14 @@ class LocalExecutor(ExecutionBackend):
                 )
 
             if not res_path.exists():
+                try:
+                    stderr_tail = err_path.read_text(encoding="utf-8", errors="replace").strip()[-500:]
+                except OSError:
+                    stderr_tail = ""
+                detail = f" Worker stderr: {stderr_tail}" if stderr_tail else ""
                 return ExecutionResult(
                     success=False, error_type="EXECUTION_ERROR",
-                    error_message=f"Worker process exited (code {proc.returncode}) without producing a result.",
+                    error_message=f"Worker process exited (code {proc.returncode}) without producing a result.{detail}",
                     duration_ms=duration_ms,
                 )
 
