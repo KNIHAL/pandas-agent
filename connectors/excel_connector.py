@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from ._paths import resolve_in_root
 from .base import Connector
 from .errors import EntityNotFoundError
 
@@ -43,8 +44,8 @@ class ExcelConnector(Connector):
 
     def _resolve(self, entity: str) -> tuple[Path, str]:
         file_part, _, sheet_part = entity.partition("#")
-        path = self._root / file_part
-        if not path.is_file() or path.suffix.lower() not in _EXCEL_EXTS:
+        path = resolve_in_root(self._root, file_part)
+        if path is None or not path.is_file() or path.suffix.lower() not in _EXCEL_EXTS:
             raise EntityNotFoundError(f"No Excel file '{file_part}' under {self._root}.")
         with pd.ExcelFile(path) as xf:
             sheet = sheet_part or xf.sheet_names[0]
