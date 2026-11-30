@@ -15,8 +15,17 @@ from typing import Any, Protocol, runtime_checkable
 from pydantic import BaseModel
 
 from .context import ConversationContext
-from .llm_provider import LLMProvider
-from .messages import Message, Role, ToolCallRequest, ToolSpec
+from .llm_provider import LLMProvider, LLMProviderError
+from .messages import LLMResponse, Message, Role, ToolCallRequest, ToolSpec
+
+# Provider errors that mean "the model produced an unusable tool call" (e.g.
+# Groq's 400 tool_use_failed for malformed JSON arguments). These are worth
+# telling the model about and retrying; auth/network/quota errors are not.
+_RECOVERABLE_MARKERS = ("tool_use_failed", "failed to parse tool call", "invalid tool call")
+_RETRY_NOTE = (
+    "Your previous tool call could not be parsed (invalid JSON arguments). "
+    "Call the tool again with strictly valid JSON arguments; keep code strings short and escape newlines and quotes."
+)
 
 
 class AgentLoopError(Exception):
@@ -44,7 +53,9 @@ class AgentLoop:
         max_iterations: int = 10,
         max_tokens: int = 4096,
         temperature: float = 0.0,
+        max_provider_retries: int = 2,
     ) -> None:
+        self._max_provider_retries = max_provider_retries
         self._provider = provider
         self._tool_executor = tool_executor
         self._tools = tools
@@ -61,13 +72,7 @@ class AgentLoop:
         limit = max_iterations if max_iterations is not None else self._max_iterations
 
         for _ in range(limit):
-            response = self._provider.complete(
-                context.history(),
-                tools=self._tools,
-                system=context.system,
-                max_tokens=self._max_tokens,
-                temperature=self._temperature,
-            )
+            response = self._complete_with_recovery(context)
 
             assistant_msg = context.add_assistant(content=response.content, tool_calls=response.tool_calls)
 
@@ -83,6 +88,26 @@ class AgentLoop:
                 )
 
         raise AgentLoopError(f"Exceeded max_iterations ({limit}) without a final answer.")
+
+    def _complete_with_recovery(self, context: ConversationContext) -> LLMResponse:
+        """Call the provider; on a recoverable malformed-tool-call error, tell
+        the model and retry (bounded) instead of aborting the whole chat."""
+        retries = 0
+        while True:
+            try:
+                return self._provider.complete(
+                    context.history(),
+                    tools=self._tools,
+                    system=context.system,
+                    max_tokens=self._max_tokens,
+                    temperature=self._temperature,
+                )
+            except LLMProviderError as e:
+                recoverable = any(marker in str(e).lower() for marker in _RECOVERABLE_MARKERS)
+                if not recoverable or retries >= self._max_provider_retries:
+                    raise
+                retries += 1
+                context.add_user(_RETRY_NOTE)
 
     @staticmethod
     def _result_to_content(result: Any) -> str:
