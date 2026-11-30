@@ -25,6 +25,24 @@ BLOCKED_NAMES: set[str] = {
 }
 
 
+# Attribute names that give a route out of the sandbox even though only
+# `pd` (and allowlisted imports) are reachable: module reach-through
+# (e.g. pd.io.common.os), process/file/pickle primitives, and file writers.
+BLOCKED_ATTRS: set[str] = {
+    "os", "sys", "io", "subprocess", "builtins", "importlib", "ctypes", "shutil",
+    "socket", "urllib", "pathlib", "system", "popen", "environ", "modules",
+    "eval", "read_pickle", "to_pickle", "read_clipboard", "to_clipboard",
+    "to_excel", "to_parquet", "to_feather", "to_hdf", "to_sql", "to_orc", "to_stata",
+    "savefig", "tofile", "fromfile", "save", "savez", "savez_compressed", "savetxt",
+    "load", "write_text", "write_bytes",
+}
+
+# Writers that return a string when called without a destination; only a
+# call that names a path/buffer is a file write.
+CONDITIONAL_WRITERS: set[str] = {"to_csv", "to_json", "to_html", "to_markdown", "to_latex", "to_xml"}
+_DESTINATION_KWARGS: set[str] = {"path_or_buf", "path", "buf", "fname", "excel_writer"}
+
+
 class CodeValidationError(Exception):
     def __init__(self, message: str, line: int | None = None) -> None:
         super().__init__(message)
@@ -52,6 +70,18 @@ def validate(code: str) -> None:
                 raise CodeValidationError(
                     f"Access to dunder attribute '{node.attr}' is not allowed.", line=node.lineno
                 )
+            if node.attr in BLOCKED_ATTRS:
+                raise CodeValidationError(f"Access to '.{node.attr}' is not allowed.", line=node.lineno)
+        elif isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr in CONDITIONAL_WRITERS:
+                names_destination = bool(node.args) or any(
+                    kw.arg is None or kw.arg in _DESTINATION_KWARGS for kw in node.keywords
+                )
+                if names_destination:
+                    raise CodeValidationError(
+                        f"'.{func.attr}' with a destination (file write) is not allowed.", line=node.lineno
+                    )
 
 
 def _check_module(name: str, lineno: int) -> None:
