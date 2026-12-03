@@ -273,6 +273,38 @@ def download_artifact(artifact_id: int) -> FileResponse:
     return FileResponse(file_path, filename=file_path.name)
 
 
+BASE_SYSTEM = (
+    "You are Causly, a careful data analyst. Never guess numbers: compute them with tools. "
+    "Load data with fetch_dataset(source, entity) to get a dataset_id, then pass that dataset_id to "
+    "execute_code (it appears as `df`, or use datasets={'name': id} for several tables), drill_down, "
+    "compare_segments and generate_chart instead of retyping data. In execute_code assign the final "
+    "answer to `result`; a DataFrame result comes back as a new dataset_id. Answer concisely with the exact numbers."
+)
+MAX_LISTED_ENTITIES = 50
+
+
+def data_sources_block(registry: DatasetRegistry) -> str:
+    """What is actually loadable right now, so the agent doesn't have to guess (or search an empty catalog)."""
+    lines = []
+    for source in registry.list_sources():
+        try:
+            entities = registry.get_connector(source).list_entities()
+        except Exception:  # noqa: BLE001 - one broken connector must not break chat
+            continue
+        if entities:
+            shown = ", ".join(entities[:MAX_LISTED_ENTITIES])
+            more = f" (+{len(entities) - MAX_LISTED_ENTITIES} more)" if len(entities) > MAX_LISTED_ENTITIES else ""
+            lines.append(f"- source '{source}': {shown}{more}")
+    if not lines:
+        return "No data files are connected yet. Ask the user to choose a data folder."
+    return "Loadable data (use fetch_dataset(source, entity)):\n" + "\n".join(lines)
+
+
+def build_chat_system() -> str:
+    parts = [BASE_SYSTEM, RUNTIME.settings.build_resolved_system_prompt(), data_sources_block(RUNTIME.datasets)]
+    return "\n\n".join(p for p in parts if p)
+
+
 # -- data folder --------------------------------------------------------------
 
 
@@ -416,7 +448,7 @@ def chat(req: ChatRequest) -> StreamingResponse:
     # normal path is no system override from the frontend at all — the
     # agent always gets the user's saved custom instructions plus a fresh
     # data-source-mapping block built from what's registered right now.
-    resolved_system = req.system if req.system is not None else RUNTIME.settings.build_resolved_system_prompt()
+    resolved_system = req.system if req.system is not None else build_chat_system()
     context = ConversationContext(system=resolved_system)
     for m in req.history:
         if m.role == "user":
