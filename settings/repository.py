@@ -13,7 +13,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session, sessionmaker
 
 from .errors import MappingNotFoundError, ProviderNotFoundError
-from .models import DataSourceMapping, Provider, SystemPromptRow
+from .models import DataSourceMapping, Provider, SystemPromptRow, _mask
 
 
 class SettingsRepository:
@@ -74,6 +74,11 @@ class SettingsRepository:
                 session.query(Provider).filter(Provider.id != provider_id).filter_by(is_default=True).update(
                     {"is_default": False}
                 )
+
+            # The UI only ever sees the masked key and sends it back on edit; storing that
+            # would silently destroy the real key. Treat the masked echo as "unchanged".
+            if fields.get("api_key") in (_mask(row.api_key), ""):
+                fields.pop("api_key")
 
             for key, value in fields.items():
                 if value is not None:
