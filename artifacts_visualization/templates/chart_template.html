@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>__HTML_TITLE__</title>
+<style>
+  :root { --bg:#f5f7fa; --card:#fff; --fg:#1f2933; --muted:#667085; --grid:#e4e7ec; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12161c; --card:#1b212a; --fg:#e6e9ee; --muted:#98a2b3; --grid:#2c3542; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 16px; background:var(--bg); color:var(--fg);
+         font-family:'Segoe UI',system-ui,-apple-system,Roboto,sans-serif; }
+  .card { max-width:1000px; margin:0 auto; background:var(--card); border-radius:12px;
+          box-shadow:0 2px 10px rgba(0,0,0,.08); padding:20px 24px 24px; }
+  header { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+  h1 { font-size:20px; margin:0 0 4px; font-weight:600; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:12px; }
+  button { border:1px solid var(--grid); background:transparent; color:var(--fg); border-radius:6px;
+           padding:6px 10px; font-size:13px; cursor:pointer; }
+  button:hover { background:var(--grid); }
+  .wrap { position:relative; height:__HEIGHT__px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <header>
+    <div><h1 id="t"></h1><div class="sub" id="sub"></div></div>
+    <button id="png" type="button">Save PNG</button>
+  </header>
+  <div class="wrap"><canvas id="c"></canvas></div>
+</div>
+<script>__CHARTJS__</script>
+<script>
+(function () {
+  const P = __PAYLOAD__;
+  const TITLE = __JS_TITLE__;
+  document.getElementById('t').textContent = TITLE;
+  document.getElementById('sub').textContent = P.subtitle || '';
+
+  const css = getComputedStyle(document.documentElement);
+  const fg = css.getPropertyValue('--fg').trim(), muted = css.getPropertyValue('--muted').trim(),
+        grid = css.getPropertyValue('--grid').trim();
+  Chart.defaults.color = muted;
+  Chart.defaults.borderColor = grid;
+  Chart.defaults.font.family = "'Segoe UI', system-ui, sans-serif";
+
+  const PALETTE = ['#4e79a7','#f28e2b','#e15759','#76b7b2','#59a14f','#edc948','#b07aa1','#ff9da7','#9c755f','#bab0ac'];
+  const color = i => PALETTE[i % PALETTE.length];
+  const alpha = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, '0');
+  const fmt = v => (typeof v === 'number') ? v.toLocaleString(undefined, {maximumFractionDigits: 2}) : v;
+
+  const t = P.type;
+  const pie = t === 'pie' || t === 'doughnut';
+  const hbar = t === 'horizontal_bar';
+  const stacked = t === 'stacked_bar';
+  const type = pie ? t : (t === 'scatter' ? 'scatter' : (t === 'line' || t === 'area') ? 'line'
+               : 'bar');
+
+  const datasets = P.series.map((s, i) => {
+    const c = color(i);
+    if (pie) return { label: s.name, data: s.data, backgroundColor: P.labels.map((_, j) => color(j)),
+                      borderColor: getComputedStyle(document.body).backgroundColor, borderWidth: 2 };
+    if (t === 'scatter') return { label: s.name, data: s.data, backgroundColor: alpha(c, .6), pointRadius: 3.5 };
+    if (type === 'line') return { label: s.name, data: s.data, borderColor: c, backgroundColor: alpha(c, .22),
+                                  fill: t === 'area', tension: .3, pointRadius: P.labels.length > 40 ? 0 : 3,
+                                  borderWidth: 2, spanGaps: true };
+    return { label: s.name, data: s.data, backgroundColor: alpha(c, .85), borderColor: c, borderWidth: 0,
+             borderRadius: 3,
+             ...(t === 'histogram' ? { barPercentage: 1, categoryPercentage: 1, borderWidth: 1 } : {}) };
+  });
+
+  const axisTitle = text => ({ display: !!text, text: text || '' });
+  const options = {
+    responsive: true, maintainAspectRatio: false,
+    animation: { duration: 400 },
+    interaction: pie || t === 'scatter' ? undefined : { mode: 'index', intersect: false },
+    plugins: {
+      legend: { display: pie || P.series.length > 1, position: pie ? 'right' : 'top',
+                labels: { color: fg, boxWidth: 12 } },
+      tooltip: { callbacks: {
+        label: ctx => {
+          const v = ctx.raw;
+          if (t === 'scatter') return ` ${ctx.dataset.label}: (${fmt(v.x)}, ${fmt(v.y)})`;
+          if (pie) {
+            const total = ctx.dataset.data.reduce((a, b) => a + (b || 0), 0);
+            return ` ${ctx.label}: ${fmt(v)} (${total ? (100 * v / total).toFixed(1) : 0}%)`;
+          }
+          return ` ${ctx.dataset.label}: ${fmt(v)}`;
+        } } }
+    }
+  };
+  if (!pie) {
+    const valAxis = { beginAtZero: t !== 'scatter', stacked: stacked, grid: { color: grid },
+                      ticks: { callback: v => fmt(v) } };
+    const catAxis = { stacked: stacked, grid: { display: false }, ticks: { autoSkip: true, maxRotation: 45 } };
+    if (t === 'scatter') {
+      options.scales = { x: { type: 'linear', title: axisTitle(P.xTitle), grid: { color: grid } },
+                         y: { ...valAxis, title: axisTitle(P.yTitle) } };
+    } else if (hbar) {
+      options.indexAxis = 'y';
+      options.scales = { x: { ...valAxis, title: axisTitle(P.yTitle) },
+                         y: { ...catAxis, ticks: { autoSkip: false } } };
+    } else {
+      options.scales = { x: { ...catAxis, title: axisTitle(P.xTitle) },
+                         y: { ...valAxis, title: axisTitle(P.yTitle) } };
+    }
+  } else if (t === 'doughnut') {
+    options.cutout = '58%';
+  }
+
+  const chart = new Chart(document.getElementById('c'),
+                          { type, data: { labels: P.labels, datasets }, options });
+  document.getElementById('png').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = chart.toBase64Image('image/png', 1);
+    a.download = (TITLE || 'chart').replace(/[^\w\-]+/g, '_') + '.png';
+    a.click();
+  });
+})();
+</script>
+</body>
+</html>

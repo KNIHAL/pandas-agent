@@ -1,4 +1,4 @@
-"""Tests for artifacts_visualization.gateway_adapter -- all tools wired into
+﻿"""Tests for artifacts_visualization.gateway_adapter -- all tools wired into
 a real ToolGateway."""
 import os
 import pytest
@@ -72,7 +72,7 @@ def test_generate_pie_chart_via_gateway(gateway, columns):
 
 def test_generate_chart_invalid_type_fails(gateway, columns):
     result = gateway.invoke("generate_chart", {
-        "chart_type": "scatter", "columns": columns,
+        "chart_type": "radar", "columns": columns,
     })
     assert not result.success
     assert result.error.type == "INVALID_INPUT"

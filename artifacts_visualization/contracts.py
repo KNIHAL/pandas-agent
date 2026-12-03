@@ -1,15 +1,13 @@
 """Pydantic contracts for artifacts-visualization tools.
 
-Mirrors the ChartColumn/data shape already used by the underlying
-BarChartGenerator/LineChartGenerator/PieChartGenerator.generate() (a
-'columns' list of {name, type, examples}), just given a schema so the
-tool-gateway can validate input/output.
+generate_chart takes a `dataset_id` + column names (preferred, token-cheap) or the
+legacy literal `columns` list of {name, type, values}.
 """
 from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ChartColumn(BaseModel):
@@ -58,21 +56,70 @@ class ChartColumn(BaseModel):
         return self
 
 
+ChartType = Literal[
+    "bar", "horizontal_bar", "stacked_bar", "line", "area",
+    "scatter", "pie", "doughnut", "histogram",
+]
+
+
 class GenerateChartInput(BaseModel):
-    chart_type: Literal["bar", "line", "pie"] = Field(
-        description="Which chart generator to use."
+    """Preferred: pass `dataset_id` plus column names; the tool aggregates, sorts and
+    draws. Legacy: pass literal `columns` instead (small, already-aggregated data)."""
+
+    chart_type: ChartType = Field(
+        description="bar/horizontal_bar/stacked_bar: compare categories (use horizontal_bar for "
+        "long labels); line/area: trend over an ordered x (dates); scatter: relationship between two "
+        "numeric columns; pie/doughnut: share of a whole (<=8 slices); histogram: distribution of one "
+        "numeric column."
     )
-    columns: list[ChartColumn] = Field(
-        description="One row of column data: a labels column (type='string') "
-        "plus one or more value columns (type='number')."
+    dataset_id: str | None = Field(
+        default=None, description="Dataset to chart (from load/execute_code). Preferred over `columns`."
+    )
+    x: str | None = Field(default=None, description="Column for the x axis / categories / histogram values.")
+    y: list[str] | None = Field(
+        default=None, description="Numeric column name(s) to plot, e.g. ['price']. Omit with agg='count'. "
+        "Not used by histogram."
+    )
+    agg: Literal["sum", "mean", "count", "min", "max", "median"] = Field(
+        default="sum", description="How to combine rows that share the same x."
+    )
+    series_by: str | None = Field(
+        default=None, description="Optional column that splits the data into one series per value "
+        "(needs one `y`; for stacked_bar, line, area, scatter)."
+    )
+    top_n: int | None = Field(default=None, ge=1, le=200, description="Keep only the top N categories "
+        "(pie/doughnut fold the rest into 'Other').")
+    sort: Literal["none", "asc", "desc", "label"] | None = Field(
+        default=None, description="Category order. Default: desc for bar/pie, by x for line/area."
+    )
+    bins: int = Field(default=10, ge=2, le=100, description="Number of bins (histogram only).")
+    time_grain: Literal["day", "month", "year"] | None = Field(
+        default=None, description="If x is a date, group it by day/month/year."
+    )
+    columns: list[ChartColumn] | None = Field(
+        default=None,
+        description="Legacy: literal column data (a labels column plus numeric columns). "
+        "Use `dataset_id` instead whenever the data is already loaded.",
     )
     title: str = Field(default="Chart", description="Chart title.")
+
+    @field_validator("y", mode="before")
+    @classmethod
+    def _y_may_be_a_single_name(cls, v):
+        return [v] if isinstance(v, str) else v
+
+    @model_validator(mode="after")
+    def _one_source(self) -> "GenerateChartInput":
+        if bool(self.dataset_id) == bool(self.columns):
+            raise ValueError("Provide exactly one of `dataset_id` (preferred) or `columns`.")
+        return self
 
 
 class GenerateChartOutput(BaseModel):
     status: Literal["SUCCESS"]
     html_path: str
     chart_type: str
+    summary: str | None = Field(default=None, description="What was drawn, e.g. 'bar: 10 categories, 1 series'.")
 
 
 class ExportDatasetInput(BaseModel):

@@ -1,4 +1,4 @@
-"""Wraps artifacts_visualization's generation/export logic as tool_gateway
+﻿"""Wraps artifacts_visualization's generation/export logic as tool_gateway
 ToolContracts.
 
 generate_chart/export_dataset/generate_report produce "working" files.
@@ -8,6 +8,9 @@ records a working output's generator_config so regenerate_artifact can
 rebuild the file later from the same analysis result, with no re-analysis.
 """
 from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Callable, Optional
 
 from tool_gateway.contracts import FailureBehavior, Permission, ToolContract
 
@@ -26,9 +29,7 @@ from artifacts_visualization.contracts import (
     RegenerateArtifactOutput,
     ReportSection,
 )
-from artifacts_visualization.bar import BarChartGenerator
-from artifacts_visualization.line import LineChartGenerator
-from artifacts_visualization.pie import PieChartGenerator
+from artifacts_visualization import chart_data, chart_html
 from artifacts_visualization.exporters import (
     export_csv,
     export_excel,
@@ -37,11 +38,8 @@ from artifacts_visualization.exporters import (
 )
 from artifacts_visualization.repository import ArtifactRepository
 
-_GENERATORS = {
-    "bar": BarChartGenerator,
-    "line": LineChartGenerator,
-    "pie": PieChartGenerator,
-}
+if TYPE_CHECKING:
+    import pandas as pd
 
 _EXPORTERS = {
     "csv": lambda data, title, prefix: export_csv(data, prefix),
@@ -51,17 +49,45 @@ _EXPORTERS = {
 
 
 def make_artifacts_visualization_contracts(
-    repo: ArtifactRepository, timeout_seconds: float = 15.0
+    repo: ArtifactRepository,
+    timeout_seconds: float = 15.0,
+    *,
+    dataset_resolver: Optional[Callable[[str], "pd.DataFrame"]] = None,
 ) -> list[ToolContract]:
-    """Build all artifacts-visualization ToolContracts for a given repository."""
+    """Build all artifacts-visualization ToolContracts for a given repository.
+
+    `dataset_resolver(dataset_id) -> DataFrame` is injected (wired in the runtime) so this
+    module does not depend on the connectors package.
+    """
+
+    def _frame(inp: GenerateChartInput) -> "pd.DataFrame":
+        if inp.dataset_id:
+            if dataset_resolver is None:
+                raise ValueError("dataset_id is not supported here (no dataset resolver); pass `columns`.")
+            try:
+                return dataset_resolver(inp.dataset_id)
+            except KeyError as exc:
+                raise ValueError(f"Unknown dataset_id '{inp.dataset_id}'.") from exc
+        return chart_data.frame_from_columns([{"name": c.name, "values": c.values} for c in inp.columns])
 
     def generate_chart(inp: GenerateChartInput) -> GenerateChartOutput:
-        generator_cls = _GENERATORS[inp.chart_type]
-        generator = generator_cls()
-        data = {"columns": [col.model_dump() for col in inp.columns]}
-        result = generator.generate(data, title=inp.title)
+        payload = chart_data.prepare(
+            _frame(inp),
+            chart_type=inp.chart_type,
+            x=inp.x,
+            y=inp.y,
+            agg=inp.agg,
+            series_by=inp.series_by,
+            top_n=inp.top_n,
+            sort=inp.sort,
+            bins=inp.bins,
+            time_grain=inp.time_grain,
+            legacy=bool(inp.columns) and inp.x is None,
+        )
+        payload["subtitle"] = chart_data.describe(payload)
+        html_path, _ = chart_html.save_chart(payload, inp.title)
         return GenerateChartOutput(
-            status=result["status"], html_path=result["html_path"], chart_type=result["type"]
+            status="SUCCESS", html_path=html_path, chart_type=inp.chart_type, summary=payload["subtitle"]
         )
 
     def export_dataset(inp: ExportDatasetInput) -> ExportDatasetOutput:
@@ -98,8 +124,14 @@ def make_artifacts_visualization_contracts(
         config = record["generator_config"]
 
         if artifact_type == "chart":
-            chart_inp = GenerateChartInput(**config)
-            path = generate_chart(chart_inp).html_path
+            # Prefer a fresh render from the live dataset; fall back to the sidecar
+            # saved with the original file when the dataset handle is gone.
+            try:
+                path = generate_chart(GenerateChartInput(**config)).html_path
+            except (ValueError, KeyError):
+                if not Path(record["file_path"]).with_suffix(".payload.json").exists():
+                    raise
+                path = chart_html.render_from_sidecar(record["file_path"])
         elif artifact_type in ("csv", "excel", "pdf"):
             export_inp = ExportDatasetInput(**config)
             path = export_dataset(export_inp).file_path
@@ -116,7 +148,7 @@ def make_artifacts_visualization_contracts(
     return [
         ToolContract(
             name="generate_chart",
-            purpose="Generate an interactive Chart.js HTML chart (bar/line/pie) from column data.",
+            purpose="Draw an offline interactive chart (bar, horizontal_bar, stacked_bar, line, area, scatter, pie, doughnut, histogram). Pass dataset_id + x/y/agg and let the tool aggregate; no need to retype data.",
             input_schema=GenerateChartInput,
             output_schema=GenerateChartOutput,
             permission=Permission.ARTIFACT_WRITE,
