@@ -169,3 +169,17 @@ def test_resolved_prompt_reflects_mapping_changes_live(repo):
     second = repo.build_resolved_system_prompt()
     assert "postgres_main" not in first
     assert "postgres_main" in second
+
+
+def test_editing_a_provider_with_the_masked_key_keeps_the_real_key():
+    """The UI shows/sends back the masked key; saving that must not overwrite the real one."""
+    from settings import SettingsRepository, make_engine, make_session_factory
+
+    repo = SettingsRepository(make_session_factory(make_engine(":memory:")))
+    p = repo.create_provider(provider_name="groq", api_key="gsk_realsecretkey1234",
+                             model_name="m", display_label="L", is_default=True)
+    repo.update_provider(p["id"], api_key=p["api_key"], model_name="m2")  # masked echo
+    got = repo.get_provider(p["id"], reveal_key=True)
+    assert got["api_key"] == "gsk_realsecretkey1234" and got["model_name"] == "m2"
+    repo.update_provider(p["id"], api_key="gsk_newkey9999")  # a genuinely new key still saves
+    assert repo.get_provider(p["id"], reveal_key=True)["api_key"] == "gsk_newkey9999"
