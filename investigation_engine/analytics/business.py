@@ -85,8 +85,17 @@ def compare_segments(
     metric -- used to test a hypothesis like "is region east
     underperforming region west"."""
     grouped = group_by(df, segment_col, metric_col, agg).set_index(segment_col)
-    val_a = float(grouped[metric_col].get(segment_a, 0.0))
-    val_b = float(grouped[metric_col].get(segment_b, 0.0))
+    series = grouped[metric_col]
+    # A segment that isn't in the data must be an error, not a silent 0
+    # (which would read as a -100% change and mislead the investigation).
+    missing = [s for s in (segment_a, segment_b) if s not in series.index]
+    if missing:
+        available = sorted(str(s) for s in series.index)[:20]
+        raise ValueError(
+            f"Segment value(s) {missing} not found in column '{segment_col}'. Available (first 20): {available}"
+        )
+    val_a = float(series[segment_a])
+    val_b = float(series[segment_b])
     return {
         segment_col: {segment_a: val_a, segment_b: val_b},
         "diff": val_a - val_b,

@@ -55,7 +55,11 @@ def test_tool_spec_from_contract_uses_name_purpose_and_json_schema(tmp_path):
 
     assert spec.name == "echo"
     assert spec.description == "Echo text back, uppercased."
-    assert spec.parameters == EchoIn.model_json_schema()
+    # Same schema, minus pydantic's auto-generated "title" annotations (token cost).
+    from agent_core.gateway_adapter import _strip_titles
+
+    assert spec.parameters == _strip_titles(EchoIn.model_json_schema())
+    assert spec.parameters["properties"].keys() == EchoIn.model_json_schema()["properties"].keys()
 
 
 def test_tool_specs_from_gateway_builds_all_registered_tools(tmp_path):
