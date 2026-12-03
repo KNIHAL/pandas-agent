@@ -94,7 +94,8 @@ def make_execute_code_contract(
     still works standalone (tests, no dataset registry): without a registrar a
     DataFrame result is returned inline as before.
     """
-    roots = [Path(r) for r in allowed_file_roots]
+    # Keep the caller's sequence (not a copy): the runtime may change the data folder later.
+    roots = allowed_file_roots
 
     def handler(inp: ExecuteCodeInput) -> ExecuteCodeOutput:
         if inp.file_path is not None and not _under_any_root(inp.file_path, roots):
