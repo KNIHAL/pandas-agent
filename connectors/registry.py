@@ -84,6 +84,13 @@ class DatasetRegistry:
         self._datasets[dataset_id] = handle
         return handle
 
+    def register_dataframe(self, df: pd.DataFrame, *, source: str, entity: str) -> DatasetHandle:
+        """Store an already-computed DataFrame (e.g. an execute_code result) as a dataset."""
+        dataset_id = uuid.uuid4().hex[:12]
+        handle = DatasetHandle(dataset_id, df.reset_index(drop=True), source=source, entity=entity)
+        self._datasets[dataset_id] = handle
+        return handle
+
     def get_dataset(self, dataset_id: str) -> DatasetHandle:
         if dataset_id not in self._datasets:
             raise DatasetNotFoundError(f"No materialized dataset '{dataset_id}'. It may have been released.")

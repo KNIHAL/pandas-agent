@@ -1,16 +1,16 @@
 """Pydantic input/output schemas for the 6 investigation-engine
 gateway-exposed tools.
 
-compare_segments and drill_down take `data: list[dict]` (records) rather
-than a dataset_id + live source fetch -- fetching real data by id is a
-connectors/execution-backend integration this module doesn't own.
-Callers pass already-fetched rows. See DECISIONS.md.
+compare_segments and drill_down take a `dataset_id` (preferred, so the model
+never retypes rows) or tiny inline `data` records. Resolving a dataset_id to a
+DataFrame is injected by the wiring code (`dataset_resolver`), keeping this
+module independent of connectors. See DECISIONS.md.
 """
 from __future__ import annotations
 
 from typing import Any, Optional, Union
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 
 class CreateHypothesisInput(BaseModel):
@@ -38,9 +38,26 @@ class TestHypothesisOutput(BaseModel):
     passed: Optional[bool] = None
 
 
-class CompareSegmentsInput(BaseModel):
+class _DatasetOrRows(BaseModel):
+    """Mixin: the data to analyse is a dataset_id (preferred; the model never
+    retypes rows) or, for tiny ad-hoc inputs, inline `data` rows. Exactly one."""
+
+    dataset_id: Optional[str] = Field(
+        default=None, description="Dataset to analyse (from fetch_dataset or execute_code). Preferred."
+    )
+    data: Optional[list[dict[str, Any]]] = Field(
+        default=None, description="Inline rows, only for tiny inputs when there is no dataset_id."
+    )
+
+    @model_validator(mode="after")
+    def _exactly_one_source(self):
+        if (self.dataset_id is None) == (self.data is None):
+            raise ValueError("Provide exactly one of `dataset_id` (preferred) or `data`.")
+        return self
+
+
+class CompareSegmentsInput(_DatasetOrRows):
     investigation_id: str
-    data: list[dict[str, Any]]
     segment_col: str
     metric_col: str
     segment_a: Any
@@ -54,9 +71,8 @@ class CompareSegmentsOutput(BaseModel):
     change_a_vs_b: dict[str, float]
 
 
-class DrillDownInput(BaseModel):
+class DrillDownInput(_DatasetOrRows):
     investigation_id: str
-    data: list[dict[str, Any]]
     group_cols: Union[str, list[str]]
     metric_col: str
     agg: str = "sum"

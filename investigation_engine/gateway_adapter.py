@@ -6,6 +6,8 @@ from spec.md are agent-facing, same split as data_catalog's adapter.
 """
 from __future__ import annotations
 
+from typing import Callable, Optional
+
 import pandas as pd
 from tool_gateway.contracts import FailureBehavior, Permission, ToolContract
 
@@ -33,11 +35,25 @@ class InvestigationNotFoundError(Exception):
 
 
 def make_investigation_engine_contracts(
-    store: InvestigationStore, timeout_seconds: float = 15.0
+    store: InvestigationStore,
+    timeout_seconds: float = 15.0,
+    *,
+    dataset_resolver: Optional[Callable[[str], pd.DataFrame]] = None,
 ) -> list[ToolContract]:
-    """Build all 6 investigation-engine ToolContracts for a given store."""
+    """Build all 6 investigation-engine ToolContracts for a given store.
+
+    dataset_resolver(dataset_id) -> DataFrame lets compare_segments/drill_down
+    take a dataset_id; without it only inline `data` rows work.
+    """
 
     controller = InvestigationLoopController(store=store)
+
+    def _frame(inp) -> pd.DataFrame:
+        if inp.dataset_id is not None:
+            if dataset_resolver is None:
+                raise ValueError("dataset_id is not supported in this runtime; pass inline `data` rows.")
+            return dataset_resolver(inp.dataset_id)
+        return pd.DataFrame(inp.data)
 
     def _load(investigation_id: str):
         state = controller.load(investigation_id)
@@ -61,7 +77,7 @@ def make_investigation_engine_contracts(
 
     def compare_segments(inp: CompareSegmentsInput) -> CompareSegmentsOutput:
         state = _load(inp.investigation_id)
-        df = pd.DataFrame(inp.data)
+        df = _frame(inp)
         result = _tools.compare_segments(
             controller, state, df, inp.segment_col, inp.metric_col,
             inp.segment_a, inp.segment_b, agg=inp.agg,
@@ -71,7 +87,7 @@ def make_investigation_engine_contracts(
 
     def drill_down(inp: DrillDownInput) -> DrillDownOutput:
         state = _load(inp.investigation_id)
-        df = pd.DataFrame(inp.data)
+        df = _frame(inp)
         rows = _tools.drill_down(
             controller, state, df, inp.group_cols, inp.metric_col, agg=inp.agg,
             filter_col=inp.filter_col, filter_op=inp.filter_op, filter_value=inp.filter_value,

@@ -52,7 +52,7 @@ class LocalExecutor(ExecutionBackend):
             req_path = Path(tmp) / "request.json"
             res_path = Path(tmp) / "result.json"
             req_path.write_text(
-                json.dumps({"code": request.code, "file_path": request.file_path}),
+                json.dumps({"code": request.code, "file_path": request.file_path, "data_files": request.data_files}),
                 encoding="utf-8",
             )
 
