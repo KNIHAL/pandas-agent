@@ -33,3 +33,7 @@ snowflake-connector-python>=3.10.0
 
 # artifacts-visualization
 reportlab>=5.0.0
+
+# desktop-app runtime
+fastapi>=0.115.0
+uvicorn>=0.32.0
