@@ -50,6 +50,54 @@ def _serialize(value: object) -> object:
         return str(value)
 
 
+MAX_TABLE_ROWS = 50_000
+_BIG_RESULT_ROWS = 1000
+
+
+def _as_frame(value: object) -> pd.DataFrame | None:
+    """DataFrame/Series -> a flat DataFrame (labels in the index become columns)."""
+    if isinstance(value, pd.Series):
+        value = value.to_frame(name=value.name if value.name is not None else "value")
+    if not isinstance(value, pd.DataFrame):
+        return None
+    df = value
+    if isinstance(df.columns, pd.MultiIndex):
+        df = df.copy()
+        df.columns = ["_".join(str(p) for p in col) for col in df.columns]
+    if not isinstance(df.index, pd.RangeIndex) or df.index.name is not None:
+        df = df.reset_index()
+    df.columns = [str(c) for c in df.columns]
+    return df
+
+
+def _table(df: pd.DataFrame) -> dict:
+    return {
+        "columns": list(df.columns),
+        "records": df.head(MAX_TABLE_ROWS).to_dict("records"),
+        "rows": len(df),
+        "truncated": len(df) > MAX_TABLE_ROWS,
+    }
+
+
+def _lock_duckdb(frames: dict) -> None:
+    """Make duckdb's default connection unable to touch the filesystem.
+
+    Loaded DataFrames are registered as views first (replacement scans of
+    Python variables stop working once external access is off), then external
+    access is disabled and the configuration locked so user code cannot undo it.
+    `duckdb.connect()` (a fresh, unlocked connection) is blocked by the validator.
+    Fails closed: if locking fails, the run is aborted.
+    """
+    import duckdb
+
+    getter = getattr(duckdb, "default_connection", None)
+    con = getter() if callable(getter) else getter
+    for name, frame in frames.items():
+        con.register(name, frame)
+    con.execute("SET enable_external_access=false")
+    con.execute("SET lock_configuration=true")
+
+
 def _write(path: str, data: dict) -> None:
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, default=str)
@@ -78,6 +126,14 @@ def main() -> None:
     sys.stdout = stdout_capture
 
     try:
+        # Datasets are loaded here, by trusted worker code, never by user code.
+        frames: dict = {}
+        for name, path in (request.get("data_files") or {}).items():
+            frames[name] = pd.read_parquet(path) if str(path).endswith(".parquet") else pd.read_csv(path)
+        exec_globals.update(frames)
+        if "duckdb" in code:
+            _lock_duckdb(frames)
+
         exec(compile(code, "<user_code>", "exec"), exec_globals, exec_globals)
         value = exec_globals.get("result")
         if value is None:
@@ -85,6 +141,11 @@ def main() -> None:
             result["error_message"] = "Code did not assign a 'result' variable."
         else:
             result["success"] = True
+            frame = _as_frame(value)
+            if frame is not None:
+                result["table"] = _table(frame)
+                # Don't ship a huge frame twice (table + to_dict); the table is the full copy.
+                value = value.head(50) if len(frame) > _BIG_RESULT_ROWS else value
             result["result"] = _serialize(value)
     except Exception as e:  # noqa: BLE001 - worker boundary, must not crash unreported
         result["error_type"] = "EXECUTION_ERROR"
