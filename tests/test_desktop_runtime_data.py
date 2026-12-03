@@ -73,3 +73,8 @@ def test_changing_the_folder_moves_the_allowed_root(folder, tmp_path):
     assert client.put("/data-folder", json={"path": str(other)}).status_code == 200
     assert call("execute_code", code="result = 1", file_path=str(folder / "sales.csv")).error_type == "FILE_NOT_ALLOWED"
     assert call("execute_code", code="result = 1", file_path=str(other / "x.csv")).success
+
+
+def test_chat_system_prompt_lists_the_loadable_files(folder):
+    text = rt.build_chat_system()
+    assert "sales.csv" in text and "fetch_dataset" in text and "dataset_id" in text
