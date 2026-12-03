@@ -1,4 +1,4 @@
-"""Desktop runtime: wires every backend module into one FastAPI app.
+﻿"""Desktop runtime: wires every backend module into one FastAPI app.
 
 This is the process Tauri spawns as a sidecar for the desktop app. It:
   - builds one ToolGateway with every module's contracts registered
@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -27,6 +28,7 @@ from pydantic import BaseModel
 
 from agent_core import AgentLoop, ConversationContext, Role, tool_specs_from_gateway
 from agent_core.providers import ClaudeProvider, GeminiProvider, GroqProvider
+from artifacts_visualization.chart_html import CHARTS_DIR
 from artifacts_visualization.gateway_adapter import make_artifacts_visualization_contracts
 from artifacts_visualization.repository import ArtifactRepository
 from connectors.csv_connector import CSVConnector
@@ -186,7 +188,7 @@ app = FastAPI(title="Panda Agent Runtime")
 app.add_middleware(
     CORSMiddleware,
     # Local-only sidecar bound to 127.0.0.1 and only ever reached from the
-    # app's own Tauri webview — not exposed to the wider network.
+    # app's own Tauri webview â€” not exposed to the wider network.
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
@@ -258,6 +260,24 @@ def get_artifact(artifact_id: int) -> dict[str, Any]:
         return RUNTIME.artifacts.get(artifact_id)
     except Exception as e:  # noqa: BLE001 - ArtifactNotFoundError from the repo
         raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+_CHART_FILE = re.compile(r"^chart_[a-z_]+_\d+_[0-9a-f]{8}\.html$")
+
+
+@app.get("/charts/{filename}")
+def get_chart(filename: str) -> FileResponse:
+    """Serve a chart HTML that generate_chart just wrote (the UI shows it in an iframe).
+
+    Only files in the charts dir that match the generated-name pattern are served, so the
+    filename can never reach anything else on disk.
+    """
+    if not _CHART_FILE.match(filename):
+        raise HTTPException(status_code=404, detail="No such chart.")
+    path = CHARTS_DIR / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="No such chart.")
+    return FileResponse(path, media_type="text/html")
 
 
 @app.get("/artifacts/{artifact_id}/download")
@@ -445,7 +465,7 @@ def chat(req: ChatRequest) -> StreamingResponse:
         raise HTTPException(status_code=400, detail=f"Could not initialize provider: {e}") from e
 
     # req.system, if given, is a one-off override for this message; the
-    # normal path is no system override from the frontend at all — the
+    # normal path is no system override from the frontend at all â€” the
     # agent always gets the user's saved custom instructions plus a fresh
     # data-source-mapping block built from what's registered right now.
     resolved_system = req.system if req.system is not None else build_chat_system()
@@ -465,7 +485,7 @@ def chat(req: ChatRequest) -> StreamingResponse:
             # V1: run the full loop server-side, then emit what happened as
             # a small sequence of SSE events (tool calls/results, then the
             # final answer). Token-level streaming from LLMProvider.complete
-            # is a follow-up upgrade — tool-call progress is already visible
+            # is a follow-up upgrade â€” tool-call progress is already visible
             # via these events, which is what the desktop UI needs first.
             before = len(context.messages)
             final = loop.run(context)

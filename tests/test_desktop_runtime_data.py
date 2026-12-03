@@ -78,3 +78,15 @@ def test_changing_the_folder_moves_the_allowed_root(folder, tmp_path):
 def test_chat_system_prompt_lists_the_loadable_files(folder):
     text = rt.build_chat_system()
     assert "sales.csv" in text and "fetch_dataset" in text and "dataset_id" in text
+
+
+def test_charts_endpoint_serves_generated_charts_only(folder):
+    did = call("fetch_dataset", source="csv", entity="sales.csv").dataset_id
+    out = call("generate_chart", chart_type="bar", dataset_id=did, x="region", y=["revenue"])
+    name = Path(out.html_path).name
+    ok = client.get(f"/charts/{name}")
+    assert ok.status_code == 200 and "text/html" in ok.headers["content-type"] and "Chart.js v4.4.7" in ok.text
+    for bad in ["../main.py", "..%2Fmain.py", "sales.csv", "chart_bar_1_deadbeef.html", "chart_bar_1_zzzzzzzz.html"]:
+        assert client.get(f"/charts/{bad}").status_code == 404
+    Path(out.html_path).unlink()
+    Path(out.html_path).with_suffix(".payload.json").unlink(missing_ok=True)
