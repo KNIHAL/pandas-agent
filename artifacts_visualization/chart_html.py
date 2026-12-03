@@ -14,6 +14,7 @@ from pathlib import Path
 _PKG = Path(__file__).resolve().parent
 _TEMPLATE = _PKG / "templates" / "chart_template.html"
 _CHARTJS = _PKG / "vendor" / "chart.umd.js"
+CHARTS_DIR = _PKG.parent / "charts"
 
 
 def _js_json(obj) -> str:
@@ -50,7 +51,7 @@ def save_chart(payload: dict, title: str, out_dir: Path | None = None) -> tuple[
     The sidecar lets a finalized chart be regenerated even after its source dataset
     handle is gone. Returns (html_path, sidecar_path).
     """
-    out_dir = out_dir or _PKG.parent / "charts"
+    out_dir = out_dir or CHARTS_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = f"chart_{payload['type']}_{int(time.time())}_{uuid.uuid4().hex[:8]}"
     html_path = out_dir / f"{stem}.html"
