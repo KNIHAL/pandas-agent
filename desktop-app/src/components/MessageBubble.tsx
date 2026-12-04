@@ -1,110 +1,72 @@
 "use client";
 
-import { useState } from "react";
+import { AlertCircle } from "lucide-react";
 import type { ChatTurn } from "@/lib/types";
+import { chartUrlFromResult, pairToolSteps } from "@/lib/toolSteps";
+import ChartCard from "./chat/ChartCard";
+import ToolStep from "./chat/ToolStep";
 
-function tryParseRows(content: string): Record<string, unknown>[] | null {
-  try {
-    const parsed = JSON.parse(content);
-    if (Array.isArray(parsed?.rows) && parsed.rows.length > 0) return parsed.rows;
-    if (Array.isArray(parsed) && parsed.length > 0 && typeof parsed[0] === "object") return parsed;
-  } catch {
-    /* not JSON, render as plain text below */
+export default function MessageBubble({
+  turn,
+  pending = false,
+}: {
+  turn: ChatTurn;
+  pending?: boolean;
+}) {
+  if (turn.role === "user") {
+    return (
+      <section className="py-4">
+        <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-text-muted">
+          You
+        </div>
+        <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-primary">
+          {turn.content}
+        </p>
+      </section>
+    );
   }
-  return null;
-}
 
-function ResultTable({ rows }: { rows: Record<string, unknown>[] }) {
-  const columns = Object.keys(rows[0]);
-  const shown = rows.slice(0, 20);
-  return (
-    <div className="overflow-x-auto rounded-md border border-zinc-200 dark:border-zinc-800">
-      <table className="w-full text-xs">
-        <thead className="bg-zinc-50 dark:bg-zinc-900">
-          <tr>
-            {columns.map((c) => (
-              <th key={c} className="px-2 py-1 text-left font-medium text-zinc-500">
-                {c}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((row, i) => (
-            <tr key={i} className="border-t border-zinc-100 dark:border-zinc-800">
-              {columns.map((c) => (
-                <td key={c} className="px-2 py-1 text-zinc-700 dark:text-zinc-300">
-                  {String(row[c])}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length > shown.length && (
-        <div className="px-2 py-1 text-[11px] text-zinc-400">
-          +{rows.length - shown.length} more rows
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ToolActivityLog({ activity }: { activity: NonNullable<ChatTurn["toolActivity"]> }) {
-  const [open, setOpen] = useState(false);
-  if (activity.length === 0) return null;
+  const steps = pairToolSteps(turn.toolActivity ?? []);
+  const charts = steps
+    .map((s) => (s.result ? chartUrlFromResult(s.result.content) : null))
+    .filter((u): u is string => !!u);
 
   return (
-    <div className="mt-2 text-xs">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
-      >
-        {open ? "Hide" : "Show"} {activity.filter((a) => a.kind === "call").length} tool step
-        {activity.filter((a) => a.kind === "call").length === 1 ? "" : "s"}
-      </button>
-      {open && (
-        <div className="mt-1 space-y-1.5">
-          {activity.map((a, i) =>
-            a.kind === "call" ? (
-              <div key={i} className="rounded-md bg-zinc-50 px-2 py-1 font-mono text-[11px] text-zinc-500 dark:bg-zinc-900">
-                → {a.data.name}({JSON.stringify(a.data.arguments)})
-              </div>
-            ) : (
-              <div key={i} className="pl-2">
-                {(() => {
-                  const rows = tryParseRows(a.data.content);
-                  return rows ? (
-                    <ResultTable rows={rows} />
-                  ) : (
-                    <div className="rounded-md bg-zinc-50 px-2 py-1 font-mono text-[11px] text-zinc-500 dark:bg-zinc-900">
-                      {a.data.content.length > 400 ? a.data.content.slice(0, 400) + "…" : a.data.content}
-                    </div>
-                  );
-                })()}
-              </div>
-            ),
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export default function MessageBubble({ turn }: { turn: ChatTurn }) {
-  const isUser = turn.role === "user";
-  return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
-      <div
-        className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-          isUser
-            ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-            : "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
-        }`}
-      >
-        <div className="whitespace-pre-wrap">{turn.content}</div>
-        {!isUser && turn.toolActivity && <ToolActivityLog activity={turn.toolActivity} />}
+    <section className="space-y-3 border-t border-border-subtle py-4">
+      <div className="text-[10px] font-medium uppercase tracking-wide text-text-muted">
+        Analysis
       </div>
-    </div>
+
+      {steps.length > 0 && (
+        <div className="overflow-hidden rounded-lg border border-border bg-surface">
+          <div className="border-b border-border-subtle px-3 py-1.5 text-[11px] text-text-muted">
+            {steps.length} step{steps.length === 1 ? "" : "s"}
+          </div>
+          {steps.map((s, i) => (
+            <ToolStep key={i} step={s} running={pending && !s.result} />
+          ))}
+        </div>
+      )}
+
+      {charts.map((url) => (
+        <ChartCard key={url} url={url} />
+      ))}
+
+      {turn.error ? (
+        <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+          <AlertCircle size={14} className="mt-0.5 shrink-0" />
+          <span className="whitespace-pre-wrap">{turn.content}</span>
+        </div>
+      ) : turn.content ? (
+        <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-primary">
+          {turn.content}
+        </p>
+      ) : pending ? (
+        <div className="flex items-center gap-2 text-xs text-text-muted">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+          Working on it…
+        </div>
+      ) : null}
+    </section>
   );
 }

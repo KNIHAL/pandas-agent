@@ -78,7 +78,7 @@ export default function Chat() {
     try {
       // No provider/system passed: the runtime resolves the default
       // provider and the resolved system prompt from Settings.
-      for await (const evt of streamChat(message, turns)) {
+      for await (const evt of streamChat(message, turns.filter((t) => !t.error))) {
         setTurns((t) =>
           t.map((turn) => {
             if (turn.id !== assistantId) return turn;
@@ -113,7 +113,8 @@ export default function Chat() {
             if (evt.type === "error") {
               return {
                 ...turn,
-                content: `⚠ ${evt.data.message}`,
+                content: evt.data.message,
+                error: true,
               };
             }
 
@@ -153,30 +154,27 @@ export default function Chat() {
         </Link>
       </header>
 
-      <div
-        ref={scrollRef}
-        className="flex-1 space-y-3 overflow-y-auto px-4 py-4"
-      >
-        {turns.length === 0 && (
-          <div className="flex h-full items-center justify-center text-sm text-text-muted">
-            Ask about your data — load a file, run analysis, or start an
-            investigation.
-          </div>
-        )}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4">
+        <div className="mx-auto h-full w-full max-w-3xl">
+          {turns.length === 0 && (
+            <div className="flex h-full items-center justify-center text-sm text-text-muted">
+              Ask about your data — load a file, run analysis, or start an
+              investigation.
+            </div>
+          )}
 
-        {turns.map((t) => (
-          <MessageBubble key={t.id} turn={t} />
-        ))}
-
-        {busy && (
-          <div className="px-1 text-xs text-text-muted">
-            thinking…
-          </div>
-        )}
+          {turns.map((t, i) => (
+            <MessageBubble
+              key={t.id}
+              turn={t}
+              pending={busy && i === turns.length - 1}
+            />
+          ))}
+        </div>
       </div>
 
       <div className="border-t border-border px-4 py-3">
-        <div className="flex items-end gap-2">
+        <div className="mx-auto flex w-full max-w-3xl items-end gap-2">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
