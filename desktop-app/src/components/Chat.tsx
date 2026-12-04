@@ -2,13 +2,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ArrowUp, BarChart3, Search, Sigma, Table2 } from "lucide-react";
 import { checkHealth, streamChat } from "@/lib/api";
 import { listProviders, type ProviderConfig } from "@/lib/settingsApi";
 import type { ChatTurn } from "@/lib/types";
 import MessageBubble from "./MessageBubble";
+import { NEW_ANALYSIS_EVENT } from "./sidebar/Sidebar";
 
 let idCounter = 0;
 const nextId = () => `t${++idCounter}`;
+
+const SUGGESTIONS = [
+  { icon: Table2, text: "Profile my dataset: columns, types, missing values" },
+  { icon: Search, text: "Find outliers and anomalies in the data" },
+  { icon: BarChart3, text: "Plot the main trend over time" },
+  { icon: Sigma, text: "Which factors drive the result the most?" },
+];
 
 export default function Chat() {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -17,6 +26,8 @@ export default function Chat() {
   const [defaultProvider, setDefaultProvider] = useState<ProviderConfig | null>(null);
   const [runtimeUp, setRuntimeUp] = useState<boolean | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -41,12 +52,30 @@ export default function Chat() {
     };
   }, []);
 
+  // "New Analysis" in the sidebar clears the conversation.
+  useEffect(() => {
+    const onNew = () => {
+      if (busyRef.current) return;
+      setTurns([]);
+      setInput("");
+    };
+    window.addEventListener(NEW_ANALYSIS_EVENT, onNew);
+    return () => window.removeEventListener(NEW_ANALYSIS_EVENT, onNew);
+  }, []);
+
   useEffect(() => {
     scrollRef.current?.scrollTo({
       top: scrollRef.current.scrollHeight,
       behavior: "smooth",
     });
   }, [turns]);
+
+  function resizeInput() {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }
 
   async function send() {
     const message = input.trim();
@@ -61,7 +90,9 @@ export default function Chat() {
 
     setTurns((t) => [...t, userTurn]);
     setInput("");
+    if (inputRef.current) inputRef.current.style.height = "auto";
     setBusy(true);
+    busyRef.current = true;
 
     const assistantId = nextId();
 
@@ -124,78 +155,119 @@ export default function Chat() {
       }
     } finally {
       setBusy(false);
+      busyRef.current = false;
     }
   }
 
+  const empty = turns.length === 0;
+
   return (
     <div className="flex h-screen flex-col bg-background">
-      <header className="flex items-center justify-between border-b border-border px-4 py-3">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-text-primary">
-            Panda Agent
-          </span>
-
+      <header className="flex items-center justify-between px-6 py-3">
+        <div className="flex items-center gap-2 font-mono text-[11px] text-text-secondary">
           <span
-            className={`h-1.5 w-1.5 rounded-full ${runtimeUp
-                ? "bg-emerald-500"
+            className={`h-1.5 w-1.5 rounded-full ${
+              runtimeUp
+                ? "bg-success"
                 : runtimeUp === false
-                  ? "bg-red-500"
+                  ? "bg-danger"
                   : "bg-text-muted"
-              }`}
-            title={runtimeUp ? "Runtime connected" : "Runtime not reachable"}
+            }`}
           />
+          {runtimeUp ? "Runtime live" : runtimeUp === false ? "Runtime offline" : "Connecting…"}
         </div>
 
         <Link
           href="/settings"
-          className="rounded-md px-2 py-1 text-xs text-text-secondary hover:bg-surface-hover hover:text-text-primary"
+          className="rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-text-secondary transition-colors hover:border-accent hover:text-text-primary"
         >
-          {defaultProvider ? `${defaultProvider.display_label} ✓` : "Connect model"}
+          {defaultProvider ? defaultProvider.display_label : "Connect model"}
         </Link>
       </header>
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4">
+      <div ref={scrollRef} className="bg-dots flex-1 overflow-y-auto px-6">
         <div className="mx-auto h-full w-full max-w-3xl">
-          {turns.length === 0 && (
-            <div className="flex h-full items-center justify-center text-sm text-text-muted">
-              Ask about your data — load a file, run analysis, or start an
-              investigation.
-            </div>
-          )}
+          {empty ? (
+            <div className="flex h-full flex-col justify-center pb-16">
+              <div className="animate-rise font-mono text-[11px] uppercase tracking-widest text-accent">
+                Panda Agent
+              </div>
+              <h1
+                className="animate-rise mt-3 font-display text-5xl leading-[1.05] text-text-primary sm:text-6xl"
+                style={{ animationDelay: "60ms" }}
+              >
+                What should we
+                <br />
+                look into?
+              </h1>
 
-          {turns.map((t, i) => (
-            <MessageBubble
-              key={t.id}
-              turn={t}
-              pending={busy && i === turns.length - 1}
-            />
-          ))}
+              <div className="mt-10 grid gap-2 sm:grid-cols-2">
+                {SUGGESTIONS.map(({ icon: Icon, text }, i) => (
+                  <button
+                    key={text}
+                    onClick={() => {
+                      setInput(text);
+                      inputRef.current?.focus();
+                    }}
+                    className="animate-rise group flex items-start gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-left text-sm text-text-secondary transition-all duration-200 hover:-translate-y-0.5 hover:border-accent hover:bg-surface-elevated hover:text-text-primary"
+                    style={{ animationDelay: `${140 + i * 70}ms` }}
+                  >
+                    <Icon
+                      size={16}
+                      strokeWidth={1.8}
+                      className="mt-0.5 shrink-0 text-text-muted transition-colors group-hover:text-accent"
+                    />
+                    {text}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            turns.map((t, i) => (
+              <MessageBubble
+                key={t.id}
+                turn={t}
+                pending={busy && i === turns.length - 1}
+              />
+            ))
+          )}
         </div>
       </div>
 
-      <div className="border-t border-border px-4 py-3">
-        <div className="mx-auto flex w-full max-w-3xl items-end gap-2">
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            rows={1}
-            placeholder="Message Panda Agent…"
-            className="flex-1 resize-none rounded-xl border border-border bg-transparent px-3 py-2 text-sm text-text-primary outline-none focus:border-accent/50"
-          />
+      <div className="px-6 pt-2 pb-4">
+        <div className="mx-auto w-full max-w-3xl">
+          <div className="flex items-end gap-2 rounded-2xl border border-border bg-surface-elevated p-2 shadow-sm transition-colors focus-within:border-accent">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                resizeInput();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+              rows={1}
+              placeholder="Ask about your data…"
+              className="max-h-[200px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
+            />
 
-          <button
-            onClick={send}
-            disabled={busy || !input.trim()}
-            className="rounded-xl bg-accent px-4 py-2 text-sm font-medium text-accent-foreground disabled:opacity-40"
-          >
-            Send
-          </button>
+            <button
+              onClick={send}
+              disabled={busy || !input.trim()}
+              aria-label="Send"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground transition-all duration-150 hover:brightness-110 active:scale-95 disabled:scale-100 disabled:opacity-30"
+            >
+              <ArrowUp size={17} strokeWidth={2.4} />
+            </button>
+          </div>
+
+          <div className="mt-2 text-center font-mono text-[10px] text-text-muted">
+            Enter to send · Shift+Enter for a new line
+          </div>
         </div>
       </div>
     </div>
