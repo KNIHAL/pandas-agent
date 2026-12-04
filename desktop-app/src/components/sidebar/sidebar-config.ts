@@ -10,7 +10,7 @@ import {
 export const sidebarItems = [
   { label: "History", icon: Clock3 },
   { label: "Data", icon: Database, href: "/data" },
-  { label: "Artifacts", icon: Package },
+  { label: "Artifacts", icon: Package, href: "/artifacts" },
 ];
 
 export const sidebarBottomItems = [

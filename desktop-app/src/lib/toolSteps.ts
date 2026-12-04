@@ -24,15 +24,18 @@ export function pairToolSteps(
   return steps;
 }
 
+/** Runtime URL for a generated chart file, given its on-disk path. */
+export function chartUrlFromPath(path: string): string | null {
+  const basename = path.split(/[\\/]/).pop();
+  if (!basename) return null;
+  return `${RUNTIME_URL}/charts/${encodeURIComponent(basename)}`;
+}
+
 /** Returns the runtime URL of a generated chart, if this result has one. */
 export function chartUrlFromResult(content: string): string | null {
   try {
-    const parsed = JSON.parse(content);
-    const path = parsed?.html_path;
-    if (typeof path !== "string" || !path) return null;
-    const basename = path.split(/[\\/]/).pop();
-    if (!basename) return null;
-    return `${RUNTIME_URL}/charts/${encodeURIComponent(basename)}`;
+    const path = JSON.parse(content)?.html_path;
+    return typeof path === "string" && path ? chartUrlFromPath(path) : null;
   } catch {
     return null;
   }
