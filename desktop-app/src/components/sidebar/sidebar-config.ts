@@ -3,7 +3,6 @@ import {
   MessagesSquare,
   Package,
   Settings,
-  HelpCircle,
   Plus,
 } from "lucide-react";
 
@@ -15,7 +14,6 @@ export const sidebarItems = [
 
 export const sidebarBottomItems = [
   { label: "Settings", icon: Settings, href: "/settings" },
-  { label: "Help", icon: HelpCircle },
 ];
 
 export const newAnalysis = {
