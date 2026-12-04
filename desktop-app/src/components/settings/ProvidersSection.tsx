@@ -213,7 +213,7 @@ export default function ProvidersSection() {
           </div>
 
           <p className="text-xs text-text-muted">
-            Your key stays on this device and is sent only to your local Panda Agent process.
+            Your key stays on this device and is sent only to your local Causly Analyst process.
           </p>
 
           <div className="flex justify-end gap-2 pt-1">

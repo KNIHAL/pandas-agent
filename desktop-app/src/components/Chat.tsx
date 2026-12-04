@@ -190,7 +190,7 @@ export default function Chat() {
           {empty ? (
             <div className="flex h-full flex-col justify-center pb-16">
               <div className="animate-rise font-mono text-[11px] uppercase tracking-widest text-accent">
-                Panda Agent
+                Causly Analyst
               </div>
               <h1
                 className="animate-rise mt-3 font-display text-5xl leading-[1.05] text-text-primary sm:text-6xl"

@@ -8,7 +8,7 @@ import {
   newAnalysis,
 } from "./sidebar-config";
 
-export const NEW_ANALYSIS_EVENT = "panda:new-analysis";
+export const NEW_ANALYSIS_EVENT = "causly:new-analysis";
 
 /**
  * Slim icon rail that expands over the content on hover (the content
@@ -26,10 +26,10 @@ export function Sidebar() {
         {/* Brand */}
         <div className="flex h-16 shrink-0 items-center gap-3 px-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-text-primary font-display text-xl leading-none text-background">
-            P
+            C
           </span>
           <span className="whitespace-nowrap font-display text-xl text-text-primary opacity-0 transition-opacity duration-200 group-hover/rail:opacity-100 group-hover/rail:delay-100">
-            Panda Agent
+            Causly Analyst
           </span>
         </div>
 

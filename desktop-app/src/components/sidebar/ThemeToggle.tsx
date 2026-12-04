@@ -7,7 +7,7 @@ function toggleTheme() {
   const next = root.dataset.theme === "dark" ? "light" : "dark";
   root.dataset.theme = next;
   try {
-    localStorage.setItem("panda-theme", next);
+    localStorage.setItem("causly-theme", next);
   } catch {
     /* storage unavailable: theme still applies for this session */
   }

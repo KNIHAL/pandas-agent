@@ -20,12 +20,12 @@ const display = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "Panda Agent",
+  title: "Causly Analyst",
   description: "Local-first AI data analyst",
 };
 
 // Sets the theme before first paint so there is no light/dark flash.
-const themeScript = `try{document.documentElement.dataset.theme=localStorage.getItem("panda-theme")||"light"}catch(e){}`;
+const themeScript = `try{document.documentElement.dataset.theme=localStorage.getItem("causly-theme")||"light"}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
