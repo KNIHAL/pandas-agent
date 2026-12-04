@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUp, BarChart3, Search, Sigma, Table2 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { ArrowUp, BarChart3, Folder, Search, Sigma, Table2 } from "lucide-react";
 import { checkHealth, streamChat } from "@/lib/api";
+import { baseName, getDataFolder, type DataFolder } from "@/lib/dataApi";
 import { listProviders, type ProviderConfig } from "@/lib/settingsApi";
 import type { ChatTurn } from "@/lib/types";
 import MessageBubble from "./MessageBubble";
@@ -21,7 +23,10 @@ const SUGGESTIONS = [
 
 export default function Chat() {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
-  const [input, setInput] = useState("");
+  const searchParams = useSearchParams();
+  const prefill = searchParams.get("ask");
+  const [input, setInput] = useState(prefill ?? "");
+  const [folder, setFolder] = useState<DataFolder | null>(null);
   const [busy, setBusy] = useState(false);
   const [defaultProvider, setDefaultProvider] = useState<ProviderConfig | null>(null);
   const [runtimeUp, setRuntimeUp] = useState<boolean | null>(null);
@@ -51,6 +56,31 @@ export default function Chat() {
       clearInterval(id);
     };
   }, []);
+
+  // Data folder chip: fetched whenever the runtime becomes reachable.
+  useEffect(() => {
+    if (!runtimeUp) return;
+    let cancelled = false;
+    getDataFolder()
+      .then((f) => {
+        if (!cancelled) setFolder(f);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [runtimeUp]);
+
+  // "Ask" on the Data page opens chat with ?ask=<prompt>: focus the composer
+  // and drop the param so a reload doesn't refill it.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!prefill || !el) return;
+    el.focus();
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    window.history.replaceState(null, "", "/");
+  }, [prefill]);
 
   // "New Analysis" in the sidebar clears the conversation.
   useEffect(() => {
@@ -164,6 +194,7 @@ export default function Chat() {
   return (
     <div className="flex h-screen flex-col bg-background">
       <header className="flex items-center justify-between px-6 py-3">
+        <div className="flex items-center gap-4">
         <div className="flex items-center gap-2 font-mono text-[11px] text-text-secondary">
           <span
             className={`h-1.5 w-1.5 rounded-full ${
@@ -175,6 +206,19 @@ export default function Chat() {
             }`}
           />
           {runtimeUp ? "Runtime live" : runtimeUp === false ? "Runtime offline" : "Connecting…"}
+        </div>
+
+        {runtimeUp && folder && (
+          <Link
+            href="/data"
+            title={folder.path ?? undefined}
+            className="flex items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1 font-mono text-[11px] text-text-secondary transition-colors hover:border-accent hover:text-text-primary"
+          >
+            <Folder size={12} />
+            {folder.path ? baseName(folder.path) : "No folder"} · {folder.csv_files.length}{" "}
+            {folder.csv_files.length === 1 ? "file" : "files"}
+          </Link>
+        )}
         </div>
 
         <Link
