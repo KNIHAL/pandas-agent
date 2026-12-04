@@ -1,6 +1,6 @@
 import {
-  Clock3,
   Database,
+  MessagesSquare,
   Package,
   Settings,
   HelpCircle,
@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 export const sidebarItems = [
-  { label: "History", icon: Clock3 },
+  { label: "Chats", icon: MessagesSquare, href: "/chats" },
   { label: "Data", icon: Database, href: "/data" },
   { label: "Artifacts", icon: Package, href: "/artifacts" },
 ];
