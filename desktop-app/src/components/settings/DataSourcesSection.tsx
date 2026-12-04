@@ -86,7 +86,7 @@ export default function DataSourcesSection() {
         </p>
       </div>
 
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {error && <p className="text-xs text-danger">{error}</p>}
 
       {loading ? (
         <p className="text-xs text-text-muted">Loading…</p>
@@ -119,7 +119,7 @@ export default function DataSourcesSection() {
               <button
                 onClick={() => handleDelete(m.id)}
                 title="Remove"
-                className="shrink-0 rounded-md p-1.5 text-text-muted hover:bg-surface-hover hover:text-red-400"
+                className="shrink-0 rounded-md p-1.5 text-text-muted hover:bg-surface-hover hover:text-danger"
               >
                 <Trash2 size={15} strokeWidth={1.8} />
               </button>

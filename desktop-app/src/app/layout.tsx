@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 
@@ -13,23 +13,34 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const display = Instrument_Serif({
+  variable: "--font-instrument",
+  subsets: ["latin"],
+  weight: "400",
+});
+
 export const metadata: Metadata = {
-  title: "Panda Agent",
+  title: "Causly Analyst",
   description: "Local-first AI data analyst",
 };
+
+// Sets the theme before first paint so there is no light/dark flash.
+const themeScript = `try{document.documentElement.dataset.theme=localStorage.getItem("causly-theme")||"light"}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
+      className={`${geistSans.variable} ${geistMono.variable} ${display.variable} h-full antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body className="flex h-full overflow-hidden">
         <Sidebar />
 
-        <main className="min-w-0 flex-1 overflow-hidden">
-          {children}
-        </main>
+        <main className="min-w-0 flex-1 overflow-hidden">{children}</main>
       </body>
     </html>
   );

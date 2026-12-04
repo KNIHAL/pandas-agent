@@ -1,99 +1,60 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronLeft } from "lucide-react";
 import { SidebarItem } from "./SidebarItem";
+import ThemeToggle from "./ThemeToggle";
 import {
-    sidebarItems,
-    sidebarBottomItems,
-    newAnalysis,
+  sidebarItems,
+  sidebarBottomItems,
+  newAnalysis,
 } from "./sidebar-config";
 
+export const NEW_ANALYSIS_EVENT = "causly:new-analysis";
+
+/**
+ * Slim icon rail that expands over the content on hover (the content
+ * never shifts, so there is no layout jump).
+ */
 export function Sidebar() {
-    const [collapsed, setCollapsed] = useState(false);
-    const NewIcon = newAnalysis.icon;
+  return (
+    <div className="relative w-16 shrink-0">
+      <aside
+        className="group/rail absolute inset-y-0 left-0 z-30 flex w-16 flex-col overflow-hidden
+          border-r border-border bg-surface
+          transition-[width,box-shadow] duration-300 ease-[cubic-bezier(0.2,0.7,0.2,1)]
+          hover:w-60 hover:shadow-[8px_0_32px_-12px_rgba(0,0,0,0.25)]"
+      >
+        {/* Brand */}
+        <div className="flex h-16 shrink-0 items-center gap-3 px-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-text-primary font-display text-xl leading-none text-background">
+            C
+          </span>
+          <span className="whitespace-nowrap font-display text-xl text-text-primary opacity-0 transition-opacity duration-200 group-hover/rail:opacity-100 group-hover/rail:delay-100">
+            Causly Analyst
+          </span>
+        </div>
 
-    return (
-        <aside
-            className={`flex h-screen shrink-0 flex-col border-r border-border
-        bg-surface transition-[width] duration-200 ease-out
-        ${collapsed ? "w-16" : "w-60"}`}
-        >
-            {/* Header */}
-            <div
-                className={`relative flex h-16 shrink-0 items-center border-b border-border
-          ${collapsed ? "justify-center" : "px-4"}`}
-            >
-                {!collapsed && (
-                    <span className="text-[17px] font-semibold tracking-tight text-text-primary">
-                        Pandas
-                    </span>
-                )}
+        <nav className="flex flex-1 flex-col gap-1 p-3">
+          <SidebarItem
+            primary
+            label={newAnalysis.label}
+            icon={newAnalysis.icon}
+            onClick={() => window.dispatchEvent(new Event(NEW_ANALYSIS_EVENT))}
+          />
 
-                {collapsed && (
-                    <span
-                        className="flex h-8 w-8 items-center justify-center rounded-lg
-              bg-surface-elevated text-sm font-bold text-accent"
-                    >
-                        P
-                    </span>
-                )}
+          <div className="mt-3 space-y-1">
+            {sidebarItems.map((item) => (
+              <SidebarItem key={item.label} {...item} />
+            ))}
+          </div>
+        </nav>
 
-                <button
-                    onClick={() => setCollapsed((value) => !value)}
-                    className={`absolute rounded-md p-1.5 text-text-muted
-            transition-colors hover:bg-surface-hover hover:text-text-primary
-            focus:outline-none focus:ring-1 focus:ring-accent/40
-            ${collapsed ? "right-1/2 translate-x-1/2" : "right-3"}`}
-                    title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                    aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                >
-                    <ChevronLeft
-                        size={17}
-                        strokeWidth={1.8}
-                        className={`transition-transform duration-200 ${collapsed ? "rotate-180" : ""
-                            }`}
-                    />
-                </button>
-            </div>
-
-            {/* Main navigation */}
-            <nav className="flex flex-1 flex-col gap-2 overflow-hidden p-3">
-                <button
-                    className={`group flex w-full shrink-0 items-center rounded-lg
-            bg-accent px-3 py-2.5 text-sm font-medium
-            text-accent-foreground shadow-sm
-            transition-all duration-150
-            hover:brightness-105 active:scale-[0.98]
-            focus:outline-none focus:ring-2 focus:ring-accent/30
-            ${collapsed ? "justify-center" : "gap-3"}`}
-                    title={collapsed ? newAnalysis.label : undefined}
-                >
-                    <NewIcon size={18} strokeWidth={2} />
-                    {!collapsed && <span>{newAnalysis.label}</span>}
-                </button>
-
-                <div className="mt-1 space-y-1">
-                    {sidebarItems.map((item) => (
-                        <SidebarItem
-                            key={item.label}
-                            {...item}
-                            collapsed={collapsed}
-                        />
-                    ))}
-                </div>
-            </nav>
-
-            {/* Bottom navigation */}
-            <div className="shrink-0 space-y-1 border-t border-border p-3">
-                {sidebarBottomItems.map((item) => (
-                    <SidebarItem
-                        key={item.label}
-                        {...item}
-                        collapsed={collapsed}
-                    />
-                ))}
-            </div>
-        </aside>
-    );
+        <div className="shrink-0 space-y-1 border-t border-border p-3">
+          {sidebarBottomItems.map((item) => (
+            <SidebarItem key={item.label} {...item} />
+          ))}
+          <ThemeToggle />
+        </div>
+      </aside>
+    </div>
+  );
 }
