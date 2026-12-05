@@ -82,7 +82,7 @@ function persist(chats: StoredChat[]): void {
 
 function clean(turns: ChatTurn[]): ChatTurn[] {
   return turns
-    .filter((t) => t.role !== "assistant" || t.content || t.error)
+    .filter((t) => t.role !== "assistant" || t.content || t.error || t.stopped)
     .map((t) =>
       t.toolActivity
         ? {

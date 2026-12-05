@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Square } from "lucide-react";
 import type { ChatTurn } from "@/lib/types";
 import { chartUrlFromResult, pairToolSteps } from "@/lib/toolSteps";
 import ChartCard from "./chat/ChartCard";
@@ -57,7 +57,12 @@ export default function MessageBubble({
         </div>
       ))}
 
-      {turn.error ? (
+      {turn.stopped ? (
+        <div className="animate-rise flex items-center gap-2 font-mono text-xs text-text-muted">
+          <Square size={10} fill="currentColor" />
+          Stopped
+        </div>
+      ) : turn.error ? (
         <div className="animate-rise flex items-start gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-sm text-danger">
           <AlertCircle size={15} className="mt-0.5 shrink-0" />
           <span className="whitespace-pre-wrap">{turn.content}</span>

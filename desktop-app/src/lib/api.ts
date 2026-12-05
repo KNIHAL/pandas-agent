@@ -36,9 +36,11 @@ export async function* streamChat(
   history: ChatTurn[],
   system?: string,
   providerOverride?: { provider: string; api_key: string; model?: string },
+  signal?: AbortSignal,
 ): AsyncGenerator<StreamEvent> {
   const res = await fetch(`${RUNTIME_URL}/chat`, {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       provider: providerOverride?.provider,

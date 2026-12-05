@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUp, BarChart3, Folder, Plus, Search, Sigma, Table2 } from "lucide-react";
+import { ArrowUp, BarChart3, Folder, Plus, Search, Sigma, Square, Table2 } from "lucide-react";
 import { checkHealth, streamChat } from "@/lib/api";
 import { getChat, newId, saveChat } from "@/lib/chatStore";
 import {
@@ -24,6 +24,19 @@ import { NEW_ANALYSIS_EVENT } from "./sidebar/Sidebar";
 
 // Unique across reloads: restored chats keep their turn ids.
 const nextId = newId;
+
+/** History sent to the runtime: drops failed/stopped answers together with the question they belonged to. */
+function historyOf(turns: ChatTurn[]): ChatTurn[] {
+  const out: ChatTurn[] = [];
+  for (const t of turns) {
+    if (t.role === "assistant" && (t.error || t.stopped)) {
+      if (out[out.length - 1]?.role === "user") out.pop();
+      continue;
+    }
+    out.push(t);
+  }
+  return out;
+}
 
 const SUGGESTIONS = [
   { icon: Table2, text: "Profile my dataset: columns, types, missing values" },
@@ -49,6 +62,7 @@ export default function Chat() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const busyRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   // A file uploaded from the composer: refresh the folder chip and, if the
   // box is empty, start the question for the user.
@@ -80,6 +94,14 @@ export default function Chat() {
     return () => {
       cancelled = true;
       clearInterval(id);
+    };
+  }, []);
+
+  // Leaving the page mid-answer stops the run on the runtime too.
+  useEffect(() => {
+    return () => {
+      // Reads the controller of the run in flight at unmount time, on purpose.
+      abortRef.current?.abort();
     };
   }, []);
 
@@ -152,6 +174,10 @@ export default function Chat() {
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }
 
+  function stop() {
+    abortRef.current?.abort();
+  }
+
   async function send() {
     const message = input.trim();
 
@@ -184,7 +210,15 @@ export default function Chat() {
     try {
       // No provider/system passed: the runtime resolves the default
       // provider and the resolved system prompt from Settings.
-      for await (const evt of streamChat(message, turns.filter((t) => !t.error))) {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      for await (const evt of streamChat(
+        message,
+        historyOf(turns),
+        undefined,
+        undefined,
+        controller.signal,
+      )) {
         setTurns((t) =>
           t.map((turn) => {
             if (turn.id !== assistantId) return turn;
@@ -229,6 +263,14 @@ export default function Chat() {
         );
       }
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") {
+        setTurns((t) =>
+          t.map((turn) =>
+            turn.id === assistantId ? { ...turn, content: "", stopped: true } : turn,
+          ),
+        );
+        return;
+      }
       // Network drop mid-request: show it instead of leaving the turn empty.
       setTurns((t) =>
         t.map((turn) =>
@@ -240,6 +282,7 @@ export default function Chat() {
     } finally {
       setBusy(false);
       busyRef.current = false;
+      abortRef.current = null;
     }
   }
 
@@ -381,12 +424,17 @@ export default function Chat() {
               />
 
               <button
-                onClick={send}
-                disabled={busy || !input.trim()}
-                aria-label="Send"
+                onClick={busy ? stop : send}
+                disabled={!busy && !input.trim()}
+                aria-label={busy ? "Stop" : "Send"}
+                title={busy ? "Stop" : "Send"}
                 className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground transition-all duration-150 hover:brightness-110 active:scale-95 disabled:scale-100 disabled:opacity-30"
               >
-                <ArrowUp size={17} strokeWidth={2.4} />
+                {busy ? (
+                  <Square size={13} fill="currentColor" />
+                ) : (
+                  <ArrowUp size={17} strokeWidth={2.4} />
+                )}
               </button>
             </div>
           </div>
