@@ -120,6 +120,7 @@ class GenerateChartOutput(BaseModel):
     html_path: str
     chart_type: str
     summary: str | None = Field(default=None, description="What was drawn, e.g. 'bar: 10 categories, 1 series'.")
+    artifact_id: int | None = Field(default=None, description="Id of the Artifacts entry this chart was saved as.")
 
 
 class ExportDatasetInput(BaseModel):
@@ -133,6 +134,7 @@ class ExportDatasetOutput(BaseModel):
     status: Literal["SUCCESS"]
     format: str
     file_path: str
+    artifact_id: int | None = Field(default=None, description="Id of the Artifacts entry this export was saved as.")
 
 
 class ReportSection(BaseModel):
@@ -149,6 +151,7 @@ class GenerateReportInput(BaseModel):
 class GenerateReportOutput(BaseModel):
     status: Literal["SUCCESS"]
     file_path: str
+    artifact_id: int | None = Field(default=None, description="Id of the Artifacts entry this report was saved as.")
 
 
 class FinalizeArtifactInput(BaseModel):
