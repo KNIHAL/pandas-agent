@@ -16,7 +16,10 @@ export type StreamEvent =
   | { type: "tool_call"; data: ToolCallEvent }
   | { type: "tool_result"; data: ToolResultEvent }
   | { type: "final"; data: { content: string } }
-  | { type: "error"; data: { message: string } };
+  | { type: "token"; data: { text: string } }
+  /** The model call is being retried: discard any text streamed so far. */
+  | { type: "retry"; data: Record<string, never> }
+  | { type: "error"; data: { message: string; code?: string } };
 
 /**
  * POSTs /chat and yields parsed SSE events as they arrive.

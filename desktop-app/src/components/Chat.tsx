@@ -223,7 +223,22 @@ export default function Chat() {
           t.map((turn) => {
             if (turn.id !== assistantId) return turn;
 
+            if (evt.type === "token") {
+              return {
+                ...turn,
+                content: turn.content + evt.data.text,
+                streaming: true,
+                streamed: true,
+              };
+            }
+
+            if (evt.type === "retry") {
+              return { ...turn, content: "", streaming: false };
+            }
+
             if (evt.type === "tool_call") {
+              // Text streamed before a tool call is narration, not the answer: drop it.
+              turn = { ...turn, content: "", streaming: false };
               return {
                 ...turn,
                 toolActivity: [
@@ -247,6 +262,7 @@ export default function Chat() {
               return {
                 ...turn,
                 content: evt.data.content ?? "",
+                streaming: false,
               };
             }
 
@@ -255,6 +271,7 @@ export default function Chat() {
                 ...turn,
                 content: evt.data.message,
                 error: true,
+                streaming: false,
               };
             }
 
@@ -266,7 +283,7 @@ export default function Chat() {
       if (e instanceof DOMException && e.name === "AbortError") {
         setTurns((t) =>
           t.map((turn) =>
-            turn.id === assistantId ? { ...turn, content: "", stopped: true } : turn,
+            turn.id === assistantId ? { ...turn, stopped: true, streaming: false } : turn,
           ),
         );
         return;
@@ -275,7 +292,7 @@ export default function Chat() {
       setTurns((t) =>
         t.map((turn) =>
           turn.id === assistantId
-            ? { ...turn, content: describeError(e), error: true }
+            ? { ...turn, content: describeError(e), error: true, streaming: false }
             : turn,
         ),
       );
