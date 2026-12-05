@@ -7,6 +7,8 @@ only `complete()` itself touches the network.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
+from types import SimpleNamespace
 from typing import Any
 
 from google import genai
@@ -105,6 +107,50 @@ def _from_gemini_response(response: Any) -> LLMResponse:
     )
 
 
+def _assemble_gemini_stream(chunks: Iterable[Any], on_text: Callable[[str], None]) -> Any:
+    """Fold streamed chunks into the shape of a non-streaming response, so
+    `_from_gemini_response` stays the single place that parses model output.
+
+    Text fragments are reported to `on_text` and merged into one text part (the
+    parser joins separate text parts with newlines); function calls keep their order.
+    """
+    parts: list[Any] = []
+    text_pieces: list[str] = []
+    text_slot: int | None = None
+    finish_reason = None
+    usage_meta = None
+    model_version = None
+
+    for chunk in chunks:
+        usage_meta = getattr(chunk, "usage_metadata", None) or usage_meta
+        model_version = getattr(chunk, "model_version", None) or model_version
+        candidates = getattr(chunk, "candidates", None)
+        if not candidates:
+            continue
+
+        candidate = candidates[0]
+        finish_reason = getattr(candidate, "finish_reason", None) or finish_reason
+        content = getattr(candidate, "content", None)
+        for part in getattr(content, "parts", None) or []:
+            if getattr(part, "function_call", None) is not None:
+                parts.append(part)
+            elif getattr(part, "text", None):
+                text_pieces.append(part.text)
+                on_text(part.text)
+                if text_slot is None:
+                    text_slot = len(parts)
+                    parts.append(None)  # filled in below, once all fragments are known
+
+    if text_slot is not None:
+        parts[text_slot] = SimpleNamespace(function_call=None, text="".join(text_pieces))
+
+    return SimpleNamespace(
+        candidates=[SimpleNamespace(content=SimpleNamespace(parts=parts), finish_reason=finish_reason)],
+        usage_metadata=usage_meta,
+        model_version=model_version,
+    )
+
+
 class GeminiProvider(LLMProvider):
     def __init__(
         self,
@@ -135,6 +181,38 @@ class GeminiProvider(LLMProvider):
             response = self._client.models.generate_content(
                 model=self._model, contents=contents, config=config
             )
+        except LLMProviderError:
+            raise
+        except Exception as e:  # noqa: BLE001 - adapter boundary, wrap everything
+            raise LLMProviderError(f"Gemini call failed: {e}") from e
+
+        try:
+            return _from_gemini_response(response)
+        except Exception as e:  # noqa: BLE001
+            raise LLMProviderError(f"Failed to parse Gemini response: {e}") from e
+
+    def complete_stream(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec] | None = None,
+        *,
+        system: str | None = None,
+        max_tokens: int = 4096,
+        temperature: float = 0.0,
+        on_text: Callable[[str], None],
+    ) -> LLMResponse:
+        try:
+            contents = _to_gemini_contents(messages)
+            config = gtypes.GenerateContentConfig(
+                system_instruction=system,
+                max_output_tokens=max_tokens,
+                temperature=temperature,
+                tools=_to_gemini_tools(tools),
+            )
+            stream = self._client.models.generate_content_stream(
+                model=self._model, contents=contents, config=config
+            )
+            response = _assemble_gemini_stream(stream, on_text)
         except LLMProviderError:
             raise
         except Exception as e:  # noqa: BLE001 - adapter boundary, wrap everything

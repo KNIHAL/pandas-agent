@@ -15,6 +15,8 @@ message.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Iterable
+from types import SimpleNamespace
 from typing import Any
 
 import groq
@@ -109,6 +111,64 @@ def _from_groq_response(response: Any) -> LLMResponse:
     )
 
 
+def _assemble_groq_stream(chunks: Iterable[Any], on_text: Callable[[str], None]) -> Any:
+    """Fold streamed chunks into the shape of a non-streaming response, so
+    `_from_groq_response` stays the single place that parses model output.
+
+    Text is reported to `on_text` as it arrives; tool-call arguments arrive in
+    fragments keyed by `index` and are only parsed once complete.
+    """
+    text_parts: list[str] = []
+    calls: dict[int, dict[str, str]] = {}
+    finish_reason = None
+    usage = None
+    response_id = None
+    model = None
+
+    for chunk in chunks:
+        response_id = response_id or getattr(chunk, "id", None)
+        model = model or getattr(chunk, "model", None)
+        # Groq puts usage on the last chunk under x_groq; OpenAI-style APIs use chunk.usage.
+        chunk_usage = getattr(chunk, "usage", None) or getattr(getattr(chunk, "x_groq", None), "usage", None)
+        if chunk_usage is not None:
+            usage = chunk_usage
+        if not getattr(chunk, "choices", None):
+            continue
+
+        choice = chunk.choices[0]
+        delta = choice.delta
+        piece = getattr(delta, "content", None)
+        if piece:
+            text_parts.append(piece)
+            on_text(piece)
+
+        for tc in getattr(delta, "tool_calls", None) or []:
+            slot = calls.setdefault(tc.index, {"id": "", "name": "", "arguments": ""})
+            if getattr(tc, "id", None):
+                slot["id"] = tc.id
+            fn = getattr(tc, "function", None)
+            if fn is not None:
+                if getattr(fn, "name", None) and not slot["name"]:
+                    slot["name"] = fn.name
+                if getattr(fn, "arguments", None):
+                    slot["arguments"] += fn.arguments
+
+        if choice.finish_reason:
+            finish_reason = choice.finish_reason
+
+    tool_calls = [
+        SimpleNamespace(id=c["id"], function=SimpleNamespace(name=c["name"], arguments=c["arguments"]))
+        for _, c in sorted(calls.items())
+    ]
+    message = SimpleNamespace(content="".join(text_parts) or None, tool_calls=tool_calls or None)
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=message, finish_reason=finish_reason)],
+        usage=usage,
+        id=response_id,
+        model=model,
+    )
+
+
 class GroqProvider(LLMProvider):
     def __init__(
         self,
@@ -128,6 +188,28 @@ class GroqProvider(LLMProvider):
         max_tokens: int = 4096,
         temperature: float = 0.0,
     ) -> LLMResponse:
+        kwargs = self._build_kwargs(messages, tools, system, max_tokens, temperature)
+
+        try:
+            response = self._client.chat.completions.create(**kwargs)
+        except LLMProviderError:
+            raise
+        except Exception as e:  # noqa: BLE001 - adapter boundary, wrap everything
+            raise LLMProviderError(f"Groq call failed: {e}") from e
+
+        try:
+            return _from_groq_response(response)
+        except Exception as e:  # noqa: BLE001
+            raise LLMProviderError(f"Failed to parse Groq response: {e}") from e
+
+    def _build_kwargs(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec] | None,
+        system: str | None,
+        max_tokens: int,
+        temperature: float,
+    ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "model": self._model,
             "max_tokens": max_tokens,
@@ -137,9 +219,24 @@ class GroqProvider(LLMProvider):
         tool_dicts = _to_groq_tools(tools)
         if tool_dicts:
             kwargs["tools"] = tool_dicts
+        return kwargs
+
+    def complete_stream(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec] | None = None,
+        *,
+        system: str | None = None,
+        max_tokens: int = 4096,
+        temperature: float = 0.0,
+        on_text: Callable[[str], None],
+    ) -> LLMResponse:
+        kwargs = self._build_kwargs(messages, tools, system, max_tokens, temperature)
+        kwargs["stream"] = True
 
         try:
-            response = self._client.chat.completions.create(**kwargs)
+            stream = self._client.chat.completions.create(**kwargs)
+            response = _assemble_groq_stream(stream, on_text)
         except LLMProviderError:
             raise
         except Exception as e:  # noqa: BLE001 - adapter boundary, wrap everything
