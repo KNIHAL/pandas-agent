@@ -79,6 +79,7 @@ def test_chat_streams_tool_events_then_final(fake_runtime):
     assert parse_sse(resp.text) == [
         ("tool_call", {"name": "noop", "arguments": {"x": 1}}),
         ("tool_result", {"name": "noop", "content": "ok"}),
+        ("token", {"text": "all done"}),
         ("final", {"content": "all done"}),
     ]
 
@@ -171,3 +172,68 @@ def test_chat_error_event_is_friendly_and_has_a_code(fake_runtime):
     assert event == "error"
     assert data["code"] == "auth"
     assert "Settings" in data["message"]
+
+
+def test_events_reach_the_client_while_the_run_is_still_going(fake_runtime, monkeypatch):
+    """tool_call must be on the wire before the tool finishes, not after the whole run."""
+    finished = {}
+
+    class SlowExecutor:
+        def invoke(self, tool_name, raw_input):
+            time.sleep(0.6)
+            finished["tool"] = time.monotonic()
+            return SimpleNamespace(success=True, data="ok", error=None)
+
+    fake_runtime(
+        FakeProvider(
+            [
+                LLMResponse(
+                    tool_calls=[ToolCallRequest(id="c1", name="slow", arguments={})],
+                    stop_reason="tool_use",
+                ),
+                LLMResponse(content="done"),
+            ]
+        )
+    )
+    monkeypatch.setattr(main, "GATEWAY", SlowExecutor())
+    body = json.dumps({"message": "hi"}).encode()
+
+    async def scenario():
+        pending = [{"type": "http.request", "body": body, "more_body": False}]
+        sent: list[tuple[float, bytes]] = []
+
+        async def receive():
+            if pending:
+                return pending.pop(0)
+            await asyncio.sleep(3600)
+
+        async def send(message):
+            if message["type"] == "http.response.body" and message.get("body"):
+                sent.append((time.monotonic(), message["body"]))
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.4"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/chat",
+            "raw_path": b"/chat",
+            "root_path": "",
+            "query_string": b"",
+            "headers": [
+                (b"host", b"testserver"),
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+            ],
+            "client": ("127.0.0.1", 1234),
+            "server": ("testserver", 80),
+        }
+        await asyncio.wait_for(main.app(scope, receive, send), timeout=10)
+        return sent
+
+    sent = asyncio.run(scenario())
+
+    call_at = next(t for t, chunk in sent if b"event: tool_call" in chunk)
+    result_at = next(t for t, chunk in sent if b"event: tool_result" in chunk)
+    assert call_at < finished["tool"] <= result_at
