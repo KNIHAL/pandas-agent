@@ -2,7 +2,7 @@
 
 Default location: settings/settings.db, next to this module — same pattern
 as data_catalog/catalog.db and artifacts_visualization's artifacts.db.
-desktop_runtime overrides this with ~/.panda-agent/settings.db at runtime.
+desktop_runtime overrides this with ~/.causly-analyst/settings.db at runtime.
 Pass db_path=":memory:" for tests.
 """
 
