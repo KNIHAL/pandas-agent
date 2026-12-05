@@ -10,12 +10,14 @@ expected to be thin glue code, not a new abstraction.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
 from .context import ConversationContext
+from .errors import classify_provider_error
 from .llm_provider import LLMProvider, LLMProviderError
 from .messages import LLMResponse, Message, Role, ToolCallRequest, ToolSpec, Usage
 
@@ -65,12 +67,18 @@ class AgentLoop:
         max_provider_retries: int = 2,
         max_tool_result_chars: int | None = 8000,
         max_total_tokens: int | None = None,
+        max_transient_retries: int = 3,
+        max_backoff_seconds: float = 30.0,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         # Cost guards: tool output goes back into the prompt on every later
         # call, so one huge result is paid for repeatedly; and a run that keeps
         # calling tools should be stoppable by budget.
         self._max_tool_result_chars = max_tool_result_chars
         self._max_total_tokens = max_total_tokens
+        self._max_transient_retries = max_transient_retries
+        self._max_backoff_seconds = max_backoff_seconds
+        self._sleep = sleep
         self.usage = Usage()
         self._max_provider_retries = max_provider_retries
         self._provider = provider
@@ -104,7 +112,7 @@ class AgentLoop:
 
         for _ in range(limit):
             check_cancel()
-            response = self._complete_with_recovery(context)
+            response = self._complete_with_recovery(context, check_cancel)
 
             response_usage = getattr(response, "usage", None)
             if response_usage is not None:
@@ -146,10 +154,20 @@ class AgentLoop:
             "instead of returning raw data.]"
         )
 
-    def _complete_with_recovery(self, context: ConversationContext) -> LLMResponse:
-        """Call the provider; on a recoverable malformed-tool-call error, tell
-        the model and retry (bounded) instead of aborting the whole chat."""
-        retries = 0
+    def _complete_with_recovery(
+        self,
+        context: ConversationContext,
+        check_cancel: Callable[[], None] | None = None,
+    ) -> LLMResponse:
+        """Call the provider with bounded recovery.
+
+        - Malformed tool call: tell the model and retry.
+        - Rate limit (429) or transient failure (5xx, overload, timeout): back off and
+          retry, using the provider's own wait time when it gives one.
+        Anything else, or running out of retries, is raised as-is.
+        """
+        parse_retries = 0
+        transient_retries = 0
         while True:
             try:
                 return self._provider.complete(
@@ -160,11 +178,35 @@ class AgentLoop:
                     temperature=self._temperature,
                 )
             except LLMProviderError as e:
-                recoverable = any(marker in str(e).lower() for marker in _RECOVERABLE_MARKERS)
-                if not recoverable or retries >= self._max_provider_retries:
+                if any(marker in str(e).lower() for marker in _RECOVERABLE_MARKERS):
+                    if parse_retries >= self._max_provider_retries:
+                        raise
+                    parse_retries += 1
+                    context.add_user(_RETRY_NOTE)
+                    continue
+
+                info = classify_provider_error(e)
+                if info.kind not in ("rate_limit", "transient") or transient_retries >= self._max_transient_retries:
                     raise
-                retries += 1
-                context.add_user(_RETRY_NOTE)
+                delay = (
+                    info.retry_after
+                    if info.retry_after is not None
+                    else min(2.0**transient_retries, self._max_backoff_seconds)
+                )
+                if delay > self._max_backoff_seconds:
+                    raise  # asked to wait too long; surface it (the message says how long)
+                transient_retries += 1
+                self._wait(delay, check_cancel)
+
+    def _wait(self, seconds: float, check_cancel: Callable[[], None] | None) -> None:
+        """Sleep in short slices so a Stop request is noticed during a backoff."""
+        remaining = seconds
+        while remaining > 0:
+            step = min(0.25, remaining)
+            self._sleep(step)
+            remaining -= step
+            if check_cancel is not None:
+                check_cancel()
 
     @staticmethod
     def _result_to_content(result: Any) -> str:

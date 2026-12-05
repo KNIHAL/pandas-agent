@@ -28,7 +28,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from agent_core import AgentCancelled, AgentLoop, ConversationContext, Role, tool_specs_from_gateway
+from agent_core import (
+    AgentCancelled,
+    AgentLoop,
+    ConversationContext,
+    Role,
+    error_code,
+    friendly_error_message,
+    tool_specs_from_gateway,
+)
 from agent_core.providers import ClaudeProvider, GeminiProvider, GroqProvider
 from artifacts_visualization.chart_html import CHARTS_DIR
 from artifacts_visualization.gateway_adapter import make_artifacts_visualization_contracts
@@ -578,7 +586,7 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
             return
         except Exception as e:  # noqa: BLE001 - boundary: never let the SSE stream die silently
             logger.exception("chat stream failed")
-            yield _sse("error", {"message": str(e)})
+            yield _sse("error", {"message": friendly_error_message(e), "code": error_code(e)})
         finally:
             cancel.set()
 
