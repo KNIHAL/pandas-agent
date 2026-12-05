@@ -13,10 +13,12 @@ registry hold in-memory for the life of the process.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -26,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from agent_core import AgentLoop, ConversationContext, Role, tool_specs_from_gateway
+from agent_core import AgentCancelled, AgentLoop, ConversationContext, Role, tool_specs_from_gateway
 from agent_core.providers import ClaudeProvider, GeminiProvider, GroqProvider
 from artifacts_visualization.chart_html import CHARTS_DIR
 from artifacts_visualization.gateway_adapter import make_artifacts_visualization_contracts
@@ -513,8 +515,14 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
+def _swallow_task_result(task: "asyncio.Future[Any]") -> None:
+    """Mark a worker's outcome as retrieved so an abandoned run doesn't log noise."""
+    if not task.cancelled():
+        task.exception()
+
+
 @app.post("/chat")
-def chat(req: ChatRequest) -> StreamingResponse:
+async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
     try:
         provider = _make_provider(req)
     except Exception as e:  # noqa: BLE001 - surfaced to the frontend as a normal HTTP error
@@ -536,15 +544,29 @@ def chat(req: ChatRequest) -> StreamingResponse:
     tools = tool_specs_from_gateway(GATEWAY)
     loop = AgentLoop(provider=provider, tool_executor=GATEWAY, tools=tools)
 
-    def stream():
+    cancel = threading.Event()
+
+    async def stream():
+        # The loop blocks (model calls + tool runs), so it runs in a worker thread
+        # while this coroutine watches for the client going away: the UI's Stop
+        # button aborts the request. Cancellation is cooperative: the loop checks
+        # the flag between model calls and tool calls, so no further work starts
+        # (a model call that is already in flight still finishes).
+        # V1 then emits what happened as SSE events (tool calls/results, then the
+        # final answer); token-level streaming is a follow-up.
+        before = len(context.messages)
+        task = asyncio.ensure_future(
+            asyncio.to_thread(loop.run, context, should_cancel=cancel.is_set)
+        )
+        task.add_done_callback(_swallow_task_result)
         try:
-            # V1: run the full loop server-side, then emit what happened as
-            # a small sequence of SSE events (tool calls/results, then the
-            # final answer). Token-level streaming from LLMProvider.complete
-            # is a follow-up upgrade â€” tool-call progress is already visible
-            # via these events, which is what the desktop UI needs first.
-            before = len(context.messages)
-            final = loop.run(context)
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=0.25)
+                if done:
+                    break
+                if await request.is_disconnected():
+                    return
+            final = task.result()
             for msg in context.messages[before:-1]:
                 if msg.role == Role.ASSISTANT and msg.tool_calls:
                     for tc in msg.tool_calls:
@@ -552,9 +574,13 @@ def chat(req: ChatRequest) -> StreamingResponse:
                 elif msg.role == Role.TOOL:
                     yield _sse("tool_result", {"name": msg.name, "content": msg.content})
             yield _sse("final", {"content": final.content})
+        except AgentCancelled:
+            return
         except Exception as e:  # noqa: BLE001 - boundary: never let the SSE stream die silently
             logger.exception("chat stream failed")
             yield _sse("error", {"message": str(e)})
+        finally:
+            cancel.set()
 
     return StreamingResponse(stream(), media_type="text/event-stream")
 

@@ -10,6 +10,7 @@ expected to be thin glue code, not a new abstraction.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel
@@ -30,6 +31,10 @@ _RETRY_NOTE = (
 
 class AgentLoopError(Exception):
     """Raised when the loop can't reach a final answer (e.g. max_iterations)."""
+
+
+class AgentCancelled(AgentLoopError):
+    """Raised when a run is stopped on request (`should_cancel` returned True)."""
 
 
 class TokenBudgetExceeded(AgentLoopError):
@@ -75,16 +80,30 @@ class AgentLoop:
         self._max_tokens = max_tokens
         self._temperature = temperature
 
-    def run(self, context: ConversationContext, *, max_iterations: int | None = None) -> Message:
+    def run(
+        self,
+        context: ConversationContext,
+        *,
+        max_iterations: int | None = None,
+        should_cancel: Callable[[], bool] | None = None,
+    ) -> Message:
         """Run the loop until the LLM gives a final answer (no tool_calls).
 
         Appends every assistant/tool message it produces to `context` as it
         goes, then returns the final assistant Message.
         """
         limit = max_iterations if max_iterations is not None else self._max_iterations
+
+        def check_cancel() -> None:
+            # Cooperative stop: checked before every model call and tool call, so a
+            # cancelled run starts no further work (a call already in flight finishes).
+            if should_cancel is not None and should_cancel():
+                raise AgentCancelled("Run was cancelled.")
+
         self.usage = Usage()
 
         for _ in range(limit):
+            check_cancel()
             response = self._complete_with_recovery(context)
 
             response_usage = getattr(response, "usage", None)
@@ -106,6 +125,7 @@ class AgentLoop:
                 )
 
             for tool_call in response.tool_calls:
+                check_cancel()
                 result = self._tool_executor.invoke(tool_call.name, tool_call.arguments)
                 context.add_tool_result(
                     tool_call_id=tool_call.id,
