@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -49,6 +48,7 @@ from connectors.registry import DatasetRegistry
 from desktop_runtime import data_files
 from desktop_runtime.app_paths import resolve_app_data_dir
 from desktop_runtime.connections import ConnectionManager, ConnectionSetupError
+from desktop_runtime.security import install_security, runtime_token
 from data_catalog import CatalogRepository, make_data_catalog_contracts
 from data_catalog import make_engine as make_catalog_engine
 from data_catalog import make_session_factory as make_catalog_session_factory
@@ -203,15 +203,8 @@ PROVIDERS = {
     "groq": GroqProvider,
 }
 
-app = FastAPI(title="Panda Agent Runtime")
-app.add_middleware(
-    CORSMiddleware,
-    # Local-only sidecar bound to 127.0.0.1 and only ever reached from the
-    # app's own Tauri webview â€” not exposed to the wider network.
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title="Causly Analyst Runtime")
+install_security(app, token=runtime_token())
 
 
 class ChatMessage(BaseModel):

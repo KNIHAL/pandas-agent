@@ -10,4 +10,6 @@ import tempfile
 
 _APP_DIR = tempfile.mkdtemp(prefix="causly-test-app-")
 os.environ.setdefault("CAUSLY_APP_DIR", _APP_DIR)
+# Starlette's TestClient talks to the app as host "testserver".
+os.environ.setdefault("CAUSLY_ALLOWED_HOSTS", "testserver")
 atexit.register(shutil.rmtree, _APP_DIR, ignore_errors=True)
