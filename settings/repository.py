@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from .errors import MappingNotFoundError, ProviderNotFoundError
-from .models import DataSourceMapping, Provider, SystemPromptRow, _mask
+from .errors import ConnectionNotFoundError, MappingNotFoundError, ProviderNotFoundError
+from .models import Connection, DataSourceMapping, Provider, SystemPromptRow, _mask
 
 
 class SettingsRepository:
@@ -180,5 +180,40 @@ class SettingsRepository:
             row = session.get(DataSourceMapping, mapping_id)
             if row is None:
                 raise MappingNotFoundError(f"No data source mapping with id {mapping_id}.")
+            session.delete(row)
+            session.commit()
+
+    # -- connections ------------------------------------------------------------
+
+    def list_connections(self) -> list[dict]:
+        """Saved connections with their raw params (secrets included): for the runtime, not the API."""
+        with self._session_factory() as session:
+            rows = session.query(Connection).order_by(Connection.id).all()
+            return [{"type": r.type, "params": dict(r.params or {})} for r in rows]
+
+    def get_connection(self, type_id: str) -> dict:
+        with self._session_factory() as session:
+            row = session.query(Connection).filter_by(type=type_id).one_or_none()
+            if row is None:
+                raise ConnectionNotFoundError(f"No saved connection of type '{type_id}'.")
+            return {"type": row.type, "params": dict(row.params or {})}
+
+    def save_connection(self, type_id: str, params: dict) -> dict:
+        """Create or replace the connection of this type."""
+        with self._session_factory() as session:
+            row = session.query(Connection).filter_by(type=type_id).one_or_none()
+            if row is None:
+                row = Connection(type=type_id, params=params)
+                session.add(row)
+            else:
+                row.params = params
+            session.commit()
+            return {"type": row.type, "params": dict(row.params or {})}
+
+    def delete_connection(self, type_id: str) -> None:
+        with self._session_factory() as session:
+            row = session.query(Connection).filter_by(type=type_id).one_or_none()
+            if row is None:
+                raise ConnectionNotFoundError(f"No saved connection of type '{type_id}'.")
             session.delete(row)
             session.commit()

@@ -57,6 +57,10 @@ class DatasetRegistry:
     def list_sources(self) -> list[str]:
         return sorted(self._connectors.keys())
 
+    def unregister_connector(self, source: str) -> None:
+        """Forget a connector; datasets already fetched from it stay in memory."""
+        self._connectors.pop(source, None)
+
     # -- data access ------------------------------------------------------
 
     def query(

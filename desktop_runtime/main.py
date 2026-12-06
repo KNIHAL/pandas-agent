@@ -48,6 +48,7 @@ from connectors.gateway_adapter import make_connector_contracts
 from connectors.registry import DatasetRegistry
 from desktop_runtime import data_files
 from desktop_runtime.app_paths import resolve_app_data_dir
+from desktop_runtime.connections import ConnectionManager, ConnectionSetupError
 from data_catalog import CatalogRepository, make_data_catalog_contracts
 from data_catalog import make_engine as make_catalog_engine
 from data_catalog import make_session_factory as make_catalog_session_factory
@@ -124,6 +125,7 @@ class Runtime:
     settings: SettingsRepository
     datasets: DatasetRegistry
     data_roots: list[Path]
+    connections: ConnectionManager
 
 
 def build_runtime() -> Runtime:
@@ -184,11 +186,16 @@ def build_runtime() -> Runtime:
         settings=settings_repo,
         datasets=dataset_registry,
         data_roots=data_roots,
+        connections=ConnectionManager(dataset_registry, settings_repo),
     )
 
 
 RUNTIME = build_runtime()
 GATEWAY = RUNTIME.gateway
+
+# Saved connections reconnect in the background: some connectors talk to the network
+# while they are created, and the server must not wait for that before it can answer.
+threading.Thread(target=RUNTIME.connections.load_saved, name="load-connections", daemon=True).start()
 
 PROVIDERS = {
     "claude": ClaudeProvider,
@@ -417,6 +424,52 @@ async def upload_data_file(
         writer.abort()
         raise
     return {"saved": saved.name, **list_data_files()}
+
+
+class ConnectionIn(BaseModel):
+    params: dict[str, Any] = {}
+
+
+@app.get("/connections/types")
+def connection_types() -> dict[str, Any]:
+    """What can be connected and the fields each type needs (the UI builds its forms from this)."""
+    return {"types": RUNTIME.connections.types()}
+
+
+@app.get("/connections")
+def list_connections() -> dict[str, Any]:
+    """Saved connections. Secret fields come back masked, never in clear."""
+    return {"connections": RUNTIME.connections.list()}
+
+
+@app.put("/connections/{type_id}")
+def save_connection(type_id: str, body: ConnectionIn) -> dict[str, Any]:
+    """Validate, test and save a connection, replacing the saved one of this type.
+
+    A secret sent back empty or masked keeps its stored value. Nothing is saved
+    unless the connection actually works.
+    """
+    try:
+        return RUNTIME.connections.save(type_id, body.params)
+    except ConnectionSetupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@app.post("/connections/{type_id}/test")
+def test_saved_connection(type_id: str) -> dict[str, Any]:
+    """Re-check a saved connection: {ok, message}."""
+    try:
+        return RUNTIME.connections.test(type_id)
+    except ConnectionSetupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@app.delete("/connections/{type_id}", status_code=204)
+def delete_connection(type_id: str) -> None:
+    try:
+        RUNTIME.connections.remove(type_id)
+    except ConnectionSetupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
 
 def _resolve_provider_choice(req: ChatRequest) -> tuple[str, str, str | None]:
