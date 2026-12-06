@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
+import RuntimeBoot from "@/components/RuntimeBoot";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 
 const geistSans = Geist({
@@ -38,9 +39,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="flex h-full overflow-hidden">
-        <Sidebar />
+        <RuntimeBoot>
+          <Sidebar />
 
-        <main className="min-w-0 flex-1 overflow-hidden">{children}</main>
+          <main className="min-w-0 flex-1 overflow-hidden">{children}</main>
+        </RuntimeBoot>
       </body>
     </html>
   );

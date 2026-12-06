@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Panda Agent",
+  "productName": "Causly Analyst",
   "version": "0.1.0",
-  "identifier": "com.pandaagent.app",
+  "identifier": "com.causly.analyst",
   "build": {
     "frontendDist": "../out",
     "devUrl": "http://localhost:3000",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Panda Agent",
+        "title": "Causly Analyst",
         "width": 1280,
         "height": 800,
         "minWidth": 900,
@@ -28,7 +28,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "externalBin": ["binaries/panda-agent-runtime"],
+    "externalBin": ["binaries/causly-analyst-runtime"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

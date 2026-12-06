@@ -1,19 +1,38 @@
 use std::sync::Mutex;
 
-use tauri::{Manager, RunEvent};
+use tauri::{Manager, RunEvent, State};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
+use uuid::Uuid;
 
-/// Holds the running panda-agent-runtime sidecar so we can kill it when the
+/// Holds the running causly-analyst-runtime sidecar so we can kill it when the
 /// app exits. Without this, closing the window would leave the Python
 /// process (and its bound port 8765) running in the background.
 struct SidecarState(Mutex<Option<CommandChild>>);
+
+/// Random secret generated for this launch. The sidecar refuses any request that does not
+/// carry it (see desktop_runtime/security.py), so other programs and web pages that can
+/// reach localhost:8765 cannot use the runtime. The webview asks for it with the
+/// `runtime_token` command before it makes its first request.
+struct RuntimeToken(String);
+
+#[tauri::command]
+fn runtime_token(token: State<'_, RuntimeToken>) -> String {
+  token.0.clone()
+}
+
+fn new_token() -> String {
+  format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_shell::init())
+    .plugin(tauri_plugin_dialog::init())
     .manage(SidecarState(Mutex::new(None)))
+    .manage(RuntimeToken(new_token()))
+    .invoke_handler(tauri::generate_handler![runtime_token])
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -24,16 +43,18 @@ pub fn run() {
       }
 
       // Spawn the bundled Python backend (desktop_runtime/main.py, built with
-      // PyInstaller as panda-agent-runtime) as a sidecar. It binds to
-      // 127.0.0.1:8765 and the Next.js frontend talks to it over HTTP/SSE
-      // (see desktop-app/src/lib/api.ts).
+      // PyInstaller as causly-analyst-runtime, see desktop-app/scripts/build-sidecar.ps1)
+      // as a sidecar. It binds to 127.0.0.1:8765 and the Next.js frontend talks to it over
+      // HTTP/SSE (see desktop-app/src/lib/runtime.ts).
+      let token = app.state::<RuntimeToken>().0.clone();
       let sidecar = app
         .shell()
-        .sidecar("panda-agent-runtime")
-        .expect("failed to resolve panda-agent-runtime sidecar binary");
+        .sidecar("causly-analyst-runtime")
+        .expect("failed to resolve causly-analyst-runtime sidecar binary")
+        .env("CAUSLY_RUNTIME_TOKEN", token);
       let (mut rx, child) = sidecar
         .spawn()
-        .expect("failed to spawn panda-agent-runtime sidecar");
+        .expect("failed to spawn causly-analyst-runtime sidecar");
 
       *app.state::<SidecarState>().0.lock().unwrap() = Some(child);
 

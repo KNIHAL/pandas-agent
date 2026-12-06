@@ -23,6 +23,7 @@ import {
   type UploadResult,
 } from "@/lib/dataApi";
 import { formatBytes, formatModified } from "@/lib/format";
+import { isTauri, pickFolder } from "@/lib/tauri";
 import { useFileUpload } from "@/lib/useFileUpload";
 import ConnectionsSection from "./ConnectionsSection";
 import PreviewTable from "./PreviewTable";
@@ -93,9 +94,9 @@ export default function DataPage() {
 
   const dirty = draft.trim() !== (data?.path ?? "");
 
-  async function apply() {
-    const path = draft.trim();
-    if (!path || saving || !dirty) return;
+  async function apply(chosen?: string) {
+    const path = (chosen ?? draft).trim();
+    if (!path || saving || path === (data?.path ?? "")) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -111,6 +112,18 @@ export default function DataPage() {
       setSaveError(describeError(e));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function browse() {
+    try {
+      const picked = await pickFolder();
+      if (picked) {
+        setDraft(picked);
+        await apply(picked);
+      }
+    } catch (e) {
+      setSaveError(describeError(e));
     }
   }
 
@@ -254,6 +267,16 @@ export default function DataPage() {
                       className="w-full rounded-lg border border-border bg-background py-2 pr-3 pl-9 font-mono text-xs text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-accent disabled:opacity-50"
                     />
                   </div>
+                  {isTauri() && (
+                    <button
+                      type="button"
+                      onClick={browse}
+                      disabled={saving || state.status === "loading"}
+                      className="rounded-lg border border-border bg-surface-elevated px-4 py-2 text-xs font-medium text-text-primary transition-colors hover:border-accent disabled:opacity-30 disabled:hover:border-border"
+                    >
+                      Browse…
+                    </button>
+                  )}
                   <button
                     type="submit"
                     disabled={!dirty || !draft.trim() || saving}
