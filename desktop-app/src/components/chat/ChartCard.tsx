@@ -1,7 +1,7 @@
 import { ExternalLink } from "lucide-react";
 
 export default function ChartCard({ url }: { url: string }) {
-  const name = decodeURIComponent(url.split("/").pop() ?? "chart");
+  const name = decodeURIComponent((url.split("/").pop() ?? "chart").split("?")[0]);
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-surface">

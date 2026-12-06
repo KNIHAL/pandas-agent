@@ -1,4 +1,4 @@
-import { RUNTIME_URL } from "./api";
+import { runtimeUrl } from "./runtime";
 import type { ChatTurn, ToolCallEvent, ToolResultEvent } from "./types";
 
 export interface ToolStepData {
@@ -28,7 +28,7 @@ export function pairToolSteps(
 export function chartUrlFromPath(path: string): string | null {
   const basename = path.split(/[\\/]/).pop();
   if (!basename) return null;
-  return `${RUNTIME_URL}/charts/${encodeURIComponent(basename)}`;
+  return runtimeUrl(`/charts/${encodeURIComponent(basename)}`);
 }
 
 /** Returns the runtime URL of a generated chart, if this result has one. */

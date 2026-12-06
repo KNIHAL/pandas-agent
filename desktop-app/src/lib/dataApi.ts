@@ -1,4 +1,4 @@
-import { RUNTIME_URL } from "./api";
+import { RUNTIME_URL, runtimeFetch, runtimeHeaders } from "./runtime";
 
 /** Shape of GET/PUT /data-folder (kept for the folder picker; lists CSV names only). */
 export interface DataFolder {
@@ -54,13 +54,13 @@ export function describeError(e: unknown): string {
 }
 
 export async function getDataFolder(): Promise<DataFolder> {
-  const res = await fetch(`${RUNTIME_URL}/data-folder`);
+  const res = await runtimeFetch(`/data-folder`);
   if (!res.ok) throw new Error(await parseError(res));
   return res.json() as Promise<DataFolder>;
 }
 
 export async function setDataFolder(path: string): Promise<DataFolder> {
-  const res = await fetch(`${RUNTIME_URL}/data-folder`, {
+  const res = await runtimeFetch(`/data-folder`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ path }),
@@ -70,14 +70,14 @@ export async function setDataFolder(path: string): Promise<DataFolder> {
 }
 
 export async function listDataFiles(): Promise<DataFileList> {
-  const res = await fetch(`${RUNTIME_URL}/data-folder/files`);
+  const res = await runtimeFetch(`/data-folder/files`);
   if (!res.ok) throw new Error(await parseError(res));
   return res.json() as Promise<DataFileList>;
 }
 
 export async function previewFile(entity: string, limit = 20): Promise<FilePreview> {
   const qs = new URLSearchParams({ entity, limit: String(limit) });
-  const res = await fetch(`${RUNTIME_URL}/data-folder/preview?${qs}`);
+  const res = await runtimeFetch(`/data-folder/preview?${qs}`);
   if (!res.ok) throw new Error(await parseError(res));
   return res.json() as Promise<FilePreview>;
 }
@@ -91,6 +91,9 @@ export function uploadFile(
     const xhr = new XMLHttpRequest();
     const qs = opts.overwrite ? "?overwrite=true" : "";
     xhr.open("PUT", `${RUNTIME_URL}/data-folder/files/${encodeURIComponent(file.name)}${qs}`);
+
+    const auth = runtimeHeaders().get("Authorization");
+    if (auth) xhr.setRequestHeader("Authorization", auth);
 
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) opts.onProgress?.(Math.round((e.loaded / e.total) * 100));

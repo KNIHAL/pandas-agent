@@ -1,4 +1,4 @@
-import { RUNTIME_URL } from "./api";
+import { runtimeFetch } from "./runtime";
 import { parseError } from "./dataApi";
 
 export interface ConnectionField {
@@ -37,12 +37,12 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 export async function listConnectionTypes(): Promise<ConnectionTypeInfo[]> {
-  const res = await fetch(`${RUNTIME_URL}/connections/types`);
+  const res = await runtimeFetch(`/connections/types`);
   return (await json<{ types: ConnectionTypeInfo[] }>(res)).types;
 }
 
 export async function listConnections(): Promise<Connection[]> {
-  const res = await fetch(`${RUNTIME_URL}/connections`);
+  const res = await runtimeFetch(`/connections`);
   return (await json<{ connections: Connection[] }>(res)).connections;
 }
 
@@ -51,7 +51,7 @@ export async function saveConnection(
   type: string,
   params: Record<string, string>,
 ): Promise<Connection> {
-  const res = await fetch(`${RUNTIME_URL}/connections/${encodeURIComponent(type)}`, {
+  const res = await runtimeFetch(`/connections/${encodeURIComponent(type)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ params }),
@@ -62,14 +62,14 @@ export async function saveConnection(
 export async function testConnection(
   type: string,
 ): Promise<{ ok: boolean; message: string | null }> {
-  const res = await fetch(`${RUNTIME_URL}/connections/${encodeURIComponent(type)}/test`, {
+  const res = await runtimeFetch(`/connections/${encodeURIComponent(type)}/test`, {
     method: "POST",
   });
   return json(res);
 }
 
 export async function deleteConnection(type: string): Promise<void> {
-  const res = await fetch(`${RUNTIME_URL}/connections/${encodeURIComponent(type)}`, {
+  const res = await runtimeFetch(`/connections/${encodeURIComponent(type)}`, {
     method: "DELETE",
   });
   if (!res.ok) throw new Error(await parseError(res));
