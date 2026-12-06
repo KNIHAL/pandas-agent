@@ -24,6 +24,7 @@ import {
 } from "@/lib/dataApi";
 import { formatBytes, formatModified } from "@/lib/format";
 import { useFileUpload } from "@/lib/useFileUpload";
+import ConnectionsSection from "./ConnectionsSection";
 import PreviewTable from "./PreviewTable";
 import UploadStatus from "./UploadStatus";
 
@@ -423,6 +424,8 @@ export default function DataPage() {
               </section>
             </>
           )}
+
+          <ConnectionsSection />
         </div>
       </div>
 

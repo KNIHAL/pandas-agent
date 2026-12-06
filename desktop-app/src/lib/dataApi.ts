@@ -34,7 +34,7 @@ export type UploadResult = DataFileList & { saved: string };
 /** The file already exists in the data folder (HTTP 409). */
 export class UploadConflictError extends Error {}
 
-async function parseError(res: Response): Promise<string> {
+export async function parseError(res: Response): Promise<string> {
   const text = await res.text().catch(() => "");
   try {
     const body = JSON.parse(text);
