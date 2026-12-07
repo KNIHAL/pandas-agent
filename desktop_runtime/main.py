@@ -48,6 +48,7 @@ from connectors.registry import DatasetRegistry
 from desktop_runtime import data_files
 from desktop_runtime.app_paths import resolve_app_data_dir
 from desktop_runtime.connections import ConnectionManager, ConnectionSetupError
+from desktop_runtime.lifecycle import watch_parent_if_requested
 from desktop_runtime.security import install_security, runtime_token
 from data_catalog import CatalogRepository, make_data_catalog_contracts
 from data_catalog import make_engine as make_catalog_engine
@@ -654,6 +655,8 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
 def main() -> None:
     import uvicorn
 
+    # When the desktop shell started us, exit with it (see lifecycle.py).
+    watch_parent_if_requested()
     uvicorn.run(app, host="127.0.0.1", port=8765, log_level="info")
 
 
