@@ -1,32 +1,32 @@
-last updated: 2026-12-04
+last updated: 2026-12-07
 
 # desktop-app -- Tasks
-- Page-based tracking. A page is done only when its frontend AND backend are both done.
-- See docs/STATUS.md for the full remaining list.
+- A page is done only when its frontend AND backend are both done. "branch" means built and committed locally, not pushed or merged. See docs/STATUS.md for branches, verification and what is left.
 
 ## Pages
-- [x] New Analysis / Chat -- /chat SSE, tool timeline, chart iframe, error block, composer model picker (branch)
-- [ ] New Analysis -- file upload ("+" button): backend endpoint missing
-- [x] Chats -- localStorage history, search/pin/delete (branch feat/chats-page, not merged)
-- [ ] Chats -- server-side persistence (optional, later)
-- [x] Data -- folder path input, file list, Ask button, chat folder chip (branch feat/data-page, not merged)
-- [ ] Data -- file preview + Excel + metadata: backend endpoint missing
-- [ ] Data -- connection management page: backend management API missing
-- [x] Artifacts -- gallery + viewer (branch feat/artifacts-page, not merged)
+- [x] Chat -- live tool steps, streamed answer, Stop button, error block, model picker in the composer (branches)
+- [x] Chat -- upload with "+" (branch)
+- [x] Chats -- localStorage history, search/pin/delete (branch)
+- [ ] Chats -- server-side history (later)
+- [x] Data -- folder path input, file list with size/type/modified, Excel sheets, preview, upload, drag and drop, Ask (branch)
+- [x] Data -- Connections: add / test / edit / remove for 16 connector types (branch)
+- [x] Artifacts -- gallery + viewer; charts/exports/reports appear automatically (branch)
+- [ ] Artifacts -- delete
 - [x] Settings -- providers, system prompt, data sources (on main)
-- [x] Help Center -- dropped (no value without content); Help item removed from sidebar
+- [x] Help -- dropped; item removed from the sidebar
 
 ## Cross-cutting
-- [x] Visual identity: paper/ink themes, icon-rail sidebar, motion (on main)
-- [x] Rename UI strings to Causly Analyst (on main)
-- [ ] Push + merge stacked branches
-- [ ] Browser QA pass (light + dark, every page)
-- [ ] Stop button (needs backend cancel)
-- [ ] Token streaming (needs backend)
+- [x] Visual identity, rename to Causly Analyst (on main)
+- [x] Access token on every request, header and query (branch)
+- [ ] Browse every page in a browser, light and dark (nobody has looked at the newest pages yet)
+- [ ] Push and merge the stacked branches
 
 ## Tauri / packaging
-- [x] Tauri + Next.js scaffold, sidecar wired (old build)
-- [ ] Native folder dialog (@tauri-apps/plugin-dialog)
-- [ ] Rename tauri.conf.json + sidecar from panda-agent-runtime
-- [ ] Rebuild sidecar exe, re-verify `npx tauri dev`
-- [ ] `npx tauri build` installer (Windows), then mac/linux
+- [x] Rename (productName, identifier, window title, sidecar name)
+- [x] Native folder dialog (@tauri-apps/plugin-dialog), web path input stays as fallback
+- [x] Per-launch runtime token, exit-with-parent, kill the whole sidecar tree on exit
+- [x] scripts/build-sidecar.ps1 (PyInstaller, work files in temp)
+- [x] `tauri build --bundles nsis` works (with the old sidecar)
+- [ ] Rebuild the sidecar from the merged code, build the installer again
+- [ ] Open the installed app and check: splash, token, folder dialog, Stop, upload
+- [ ] Content-Security-Policy, code signing, auto-update, macOS/Linux
