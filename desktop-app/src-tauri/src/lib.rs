@@ -25,6 +25,25 @@ fn new_token() -> String {
   format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
+/// Stop the sidecar *and everything it started*. The packaged runtime is a PyInstaller
+/// one-file executable: a bootloader process whose child is the real Python runtime, and
+/// killing only the bootloader (what `CommandChild::kill` does) leaves that child running
+/// on port 8765. On Windows `taskkill /T` takes the whole tree down; the runtime also exits
+/// by itself once this app is gone (CAUSLY_PARENT_PID, see desktop_runtime/lifecycle.py),
+/// which covers crashes where this code never runs.
+fn stop_sidecar(child: CommandChild) {
+  #[cfg(windows)]
+  {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let _ = std::process::Command::new("taskkill")
+      .args(["/PID", &child.pid().to_string(), "/T", "/F"])
+      .creation_flags(CREATE_NO_WINDOW)
+      .status();
+  }
+  let _ = child.kill();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -51,7 +70,9 @@ pub fn run() {
         .shell()
         .sidecar("causly-analyst-runtime")
         .expect("failed to resolve causly-analyst-runtime sidecar binary")
-        .env("CAUSLY_RUNTIME_TOKEN", token);
+        .env("CAUSLY_RUNTIME_TOKEN", token)
+        // The runtime exits when this process does (desktop_runtime/lifecycle.py).
+        .env("CAUSLY_PARENT_PID", std::process::id().to_string());
       let (mut rx, child) = sidecar
         .spawn()
         .expect("failed to spawn causly-analyst-runtime sidecar");
@@ -81,7 +102,7 @@ pub fn run() {
       // Make sure the sidecar doesn't outlive the window.
       if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
         if let Some(child) = app_handle.state::<SidecarState>().0.lock().unwrap().take() {
-          let _ = child.kill();
+          stop_sidecar(child);
         }
       }
     });
