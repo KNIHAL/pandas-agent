@@ -92,7 +92,7 @@ def test_chat_reports_provider_failure_as_error_event(fake_runtime):
 
     resp = TestClient(main.app).post("/chat", json={"message": "hi"})
 
-    assert parse_sse(resp.text) == [("error", {"message": "model exploded"})]
+    assert parse_sse(resp.text) == [("error", {"message": "model exploded", "code": "error"})]
 
 
 @pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
@@ -148,3 +148,26 @@ def test_client_disconnect_stops_further_model_calls(fake_runtime, spec_version)
 
     # Without cancellation the loop would run all 10 iterations (~2s).
     assert 1 <= calls < 10
+
+
+def test_chat_error_event_is_friendly_and_has_a_code(fake_runtime):
+    from agent_core import LLMProviderError
+
+    class SDKError(Exception):
+        status_code = 401
+
+    class AuthFailure(FakeProvider):
+        def complete(self, *args, **kwargs):
+            try:
+                raise SDKError("Invalid API Key")
+            except SDKError as cause:
+                raise LLMProviderError("Groq call failed: Invalid API Key") from cause
+
+    fake_runtime(AuthFailure())
+
+    resp = TestClient(main.app).post("/chat", json={"message": "hi"})
+
+    [(event, data)] = parse_sse(resp.text)
+    assert event == "error"
+    assert data["code"] == "auth"
+    assert "Settings" in data["message"]
