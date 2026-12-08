@@ -5,14 +5,15 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowUp, BarChart3, Folder, Search, Sigma, Table2 } from "lucide-react";
 import { checkHealth, streamChat } from "@/lib/api";
-import { baseName, getDataFolder, type DataFolder } from "@/lib/dataApi";
+import { getChat, newId, saveChat } from "@/lib/chatStore";
+import { baseName, describeError, getDataFolder, type DataFolder } from "@/lib/dataApi";
 import { listProviders, type ProviderConfig } from "@/lib/settingsApi";
 import type { ChatTurn } from "@/lib/types";
 import MessageBubble from "./MessageBubble";
 import { NEW_ANALYSIS_EVENT } from "./sidebar/Sidebar";
 
-let idCounter = 0;
-const nextId = () => `t${++idCounter}`;
+// Unique across reloads: restored chats keep their turn ids.
+const nextId = newId;
 
 const SUGGESTIONS = [
   { icon: Table2, text: "Profile my dataset: columns, types, missing values" },
@@ -22,9 +23,13 @@ const SUGGESTIONS = [
 ];
 
 export default function Chat() {
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
   const searchParams = useSearchParams();
+  const chatParam = searchParams.get("chat");
   const prefill = searchParams.get("ask");
+  // Id of the stored conversation being continued (null = not saved yet).
+  const chatIdRef = useRef<string | null>(chatParam);
+  const [turns, setTurns] = useState<ChatTurn[]>(() => getChat(chatParam)?.turns ?? []);
+  const savedTurnsRef = useRef(turns);
   const [input, setInput] = useState(prefill ?? "");
   const [folder, setFolder] = useState<DataFolder | null>(null);
   const [busy, setBusy] = useState(false);
@@ -86,8 +91,10 @@ export default function Chat() {
   useEffect(() => {
     const onNew = () => {
       if (busyRef.current) return;
+      chatIdRef.current = null;
       setTurns([]);
       setInput("");
+      if (window.location.search) window.history.replaceState(null, "", "/");
     };
     window.addEventListener(NEW_ANALYSIS_EVENT, onNew);
     return () => window.removeEventListener(NEW_ANALYSIS_EVENT, onNew);
@@ -99,6 +106,14 @@ export default function Chat() {
       behavior: "smooth",
     });
   }, [turns]);
+
+  // Autosave once an answer has finished (not on every streamed update, and
+  // not when a stored chat has just been opened).
+  useEffect(() => {
+    if (busy || turns.length === 0 || savedTurnsRef.current === turns) return;
+    savedTurnsRef.current = turns;
+    chatIdRef.current = saveChat(chatIdRef.current, turns);
+  }, [busy, turns]);
 
   function resizeInput() {
     const el = inputRef.current;
@@ -183,6 +198,15 @@ export default function Chat() {
           }),
         );
       }
+    } catch (e) {
+      // Network drop mid-request: show it instead of leaving the turn empty.
+      setTurns((t) =>
+        t.map((turn) =>
+          turn.id === assistantId
+            ? { ...turn, content: describeError(e), error: true }
+            : turn,
+        ),
+      );
     } finally {
       setBusy(false);
       busyRef.current = false;
