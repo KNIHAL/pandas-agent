@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
@@ -32,9 +32,11 @@ from artifacts_visualization.chart_html import CHARTS_DIR
 from artifacts_visualization.gateway_adapter import make_artifacts_visualization_contracts
 from artifacts_visualization.repository import ArtifactRepository
 from connectors.csv_connector import CSVConnector
+from connectors.errors import EntityNotFoundError
 from connectors.excel_connector import ExcelConnector
 from connectors.gateway_adapter import make_connector_contracts
 from connectors.registry import DatasetRegistry
+from desktop_runtime import data_files
 from data_catalog import CatalogRepository, make_data_catalog_contracts
 from data_catalog import make_engine as make_catalog_engine
 from data_catalog import make_session_factory as make_catalog_session_factory
@@ -351,6 +353,60 @@ def set_data_folder(body: DataFolderIn) -> dict[str, Any]:
     except OSError:
         logger.warning("could not persist data folder choice")
     return get_data_folder()
+
+
+def _data_root() -> Path:
+    if not RUNTIME.data_roots:
+        raise HTTPException(status_code=400, detail="No data folder is selected.")
+    return RUNTIME.data_roots[0]
+
+
+@app.get("/data-folder/files")
+def list_data_files() -> dict[str, Any]:
+    """Every CSV file and Excel sheet in the data folder, with size and modified time."""
+    root = _data_root()
+    csv_entities = RUNTIME.datasets.get_connector("csv").list_entities()
+    excel_entities = RUNTIME.datasets.get_connector("excel").list_entities()
+    return {"path": str(root), "files": data_files.describe_files(root, csv_entities, excel_entities)}
+
+
+@app.get("/data-folder/preview")
+def preview_data_file(entity: str, limit: int = 20) -> dict[str, Any]:
+    """First rows of a file: `entity` is `file.csv` or `file.xlsx#Sheet` (as listed above)."""
+    root = _data_root()
+    try:
+        return data_files.preview(root, entity, limit)
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not read '{entity}': {exc}")
+
+
+@app.put("/data-folder/files/{filename}")
+async def upload_data_file(
+    filename: str, request: Request, overwrite: bool = False
+) -> dict[str, Any]:
+    """Save the request body (raw bytes, not multipart) as `filename` in the data folder.
+
+    Answers 409 if the file exists and `overwrite` is not set, 415 for an unsupported
+    extension, 413 above the size cap. The updated file list comes back with it.
+    """
+    root = _data_root()
+    try:
+        writer = data_files.UploadWriter(root, filename, overwrite=overwrite)
+    except data_files.UploadError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    try:
+        async for chunk in request.stream():
+            writer.write(chunk)
+        saved = writer.commit()
+    except data_files.UploadError as exc:
+        writer.abort()
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    except BaseException:
+        writer.abort()
+        raise
+    return {"saved": saved.name, **list_data_files()}
 
 
 def _resolve_provider_choice(req: ChatRequest) -> tuple[str, str, str | None]:
