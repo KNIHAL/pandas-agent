@@ -3,5 +3,5 @@
 /target/
 /gen/schemas
 
-# Rebuilt from desktop_runtime/ via pyinstaller (see docs/modules/desktop-app/progress.md) -- too large/generated to commit
+# Rebuilt from desktop_runtime/ with desktop-app/scripts/build-sidecar.ps1 -- too large/generated to commit
 /binaries/
