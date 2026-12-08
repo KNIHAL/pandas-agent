@@ -7,9 +7,10 @@ import { ArrowUp, BarChart3, Folder, Search, Sigma, Table2 } from "lucide-react"
 import { checkHealth, streamChat } from "@/lib/api";
 import { getChat, newId, saveChat } from "@/lib/chatStore";
 import { baseName, describeError, getDataFolder, type DataFolder } from "@/lib/dataApi";
-import { listProviders, type ProviderConfig } from "@/lib/settingsApi";
+import { listProviders, updateProvider, type ProviderConfig } from "@/lib/settingsApi";
 import type { ChatTurn } from "@/lib/types";
 import MessageBubble from "./MessageBubble";
+import ModelPicker from "./chat/ModelPicker";
 import { NEW_ANALYSIS_EVENT } from "./sidebar/Sidebar";
 
 // Unique across reloads: restored chats keep their turn ids.
@@ -33,7 +34,7 @@ export default function Chat() {
   const [input, setInput] = useState(prefill ?? "");
   const [folder, setFolder] = useState<DataFolder | null>(null);
   const [busy, setBusy] = useState(false);
-  const [defaultProvider, setDefaultProvider] = useState<ProviderConfig | null>(null);
+  const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [runtimeUp, setRuntimeUp] = useState<boolean | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -51,8 +52,8 @@ export default function Chat() {
     const id = setInterval(poll, 3000);
 
     listProviders()
-      .then((providers) => {
-        if (!cancelled) setDefaultProvider(providers.find((p) => p.is_default) ?? null);
+      .then((list) => {
+        if (!cancelled) setProviders(list);
       })
       .catch(() => {});
 
@@ -114,6 +115,15 @@ export default function Chat() {
     savedTurnsRef.current = turns;
     chatIdRef.current = saveChat(chatIdRef.current, turns);
   }, [busy, turns]);
+
+  function selectProvider(id: number) {
+    setProviders((ps) => ps.map((p) => ({ ...p, is_default: p.id === id })));
+    updateProvider(id, { is_default: true }).catch(() =>
+      listProviders()
+        .then(setProviders)
+        .catch(() => {}),
+    );
+  }
 
   function resizeInput() {
     const el = inputRef.current;
@@ -244,13 +254,6 @@ export default function Chat() {
           </Link>
         )}
         </div>
-
-        <Link
-          href="/settings"
-          className="rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-text-secondary transition-colors hover:border-accent hover:text-text-primary"
-        >
-          {defaultProvider ? defaultProvider.display_label : "Connect model"}
-        </Link>
       </header>
 
       <div ref={scrollRef} className="bg-dots flex-1 overflow-y-auto px-6">
@@ -304,7 +307,7 @@ export default function Chat() {
 
       <div className="px-6 pt-2 pb-4">
         <div className="mx-auto w-full max-w-3xl">
-          <div className="flex items-end gap-2 rounded-2xl border border-border bg-surface-elevated p-2 shadow-sm transition-colors focus-within:border-accent">
+          <div className="rounded-2xl border border-border bg-surface-elevated p-2 shadow-sm transition-colors focus-within:border-accent">
             <textarea
               ref={inputRef}
               value={input}
@@ -320,17 +323,25 @@ export default function Chat() {
               }}
               rows={1}
               placeholder="Ask about your data…"
-              className="max-h-[200px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
+              className="block max-h-[200px] w-full resize-none bg-transparent px-2 py-1.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
             />
 
-            <button
-              onClick={send}
-              disabled={busy || !input.trim()}
-              aria-label="Send"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground transition-all duration-150 hover:brightness-110 active:scale-95 disabled:scale-100 disabled:opacity-30"
-            >
-              <ArrowUp size={17} strokeWidth={2.4} />
-            </button>
+            <div className="mt-1 flex items-center justify-between">
+              <ModelPicker
+                providers={providers}
+                onSelect={selectProvider}
+                disabled={busy}
+              />
+
+              <button
+                onClick={send}
+                disabled={busy || !input.trim()}
+                aria-label="Send"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground transition-all duration-150 hover:brightness-110 active:scale-95 disabled:scale-100 disabled:opacity-30"
+              >
+                <ArrowUp size={17} strokeWidth={2.4} />
+              </button>
+            </div>
           </div>
 
           <div className="mt-2 text-center font-mono text-[10px] text-text-muted">
