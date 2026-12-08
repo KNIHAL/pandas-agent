@@ -9,3 +9,7 @@ class ProviderNotFoundError(Exception):
 
 class MappingNotFoundError(Exception):
     pass
+
+
+class ConnectionNotFoundError(Exception):
+    pass

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import Boolean, DateTime, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -85,6 +85,27 @@ class DataSourceMapping(Base):
             "data_type_label": self.data_type_label,
             "description": self.description,
         }
+
+
+class Connection(Base):
+    """A saved data-source connection: one per connector type (e.g. "postgres").
+
+    `params` holds the connector's constructor arguments, secrets included, so it is
+    protected exactly like the provider API keys above. The HTTP API never returns the
+    secret values.
+    """
+
+    __tablename__ = "connections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    type: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # connector name
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.now(dt.UTC))
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, default=lambda: dt.datetime.now(dt.UTC), onupdate=lambda: dt.datetime.now(dt.UTC)
+    )
 
 
 def _mask(key: str) -> str:
