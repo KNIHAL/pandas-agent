@@ -1,11 +1,12 @@
 import type { ChatTurn, ToolCallEvent, ToolResultEvent } from "./types";
 
-/** The desktop_runtime sidecar always binds to this fixed local port (see desktop_runtime/main.py). */
-export const RUNTIME_URL = "http://127.0.0.1:8765";
+import { runtimeFetch } from "./runtime";
+
+export { RUNTIME_URL } from "./runtime";
 
 export async function checkHealth(): Promise<boolean> {
   try {
-    const res = await fetch(`${RUNTIME_URL}/health`, { signal: AbortSignal.timeout(2000) });
+    const res = await runtimeFetch(`/health`, { signal: AbortSignal.timeout(2000) });
     return res.ok;
   } catch {
     return false;
@@ -16,7 +17,10 @@ export type StreamEvent =
   | { type: "tool_call"; data: ToolCallEvent }
   | { type: "tool_result"; data: ToolResultEvent }
   | { type: "final"; data: { content: string } }
-  | { type: "error"; data: { message: string } };
+  | { type: "token"; data: { text: string } }
+  /** The model call is being retried: discard any text streamed so far. */
+  | { type: "retry"; data: Record<string, never> }
+  | { type: "error"; data: { message: string; code?: string } };
 
 /**
  * POSTs /chat and yields parsed SSE events as they arrive.
@@ -36,9 +40,11 @@ export async function* streamChat(
   history: ChatTurn[],
   system?: string,
   providerOverride?: { provider: string; api_key: string; model?: string },
+  signal?: AbortSignal,
 ): AsyncGenerator<StreamEvent> {
-  const res = await fetch(`${RUNTIME_URL}/chat`, {
+  const res = await runtimeFetch(`/chat`, {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       provider: providerOverride?.provider,

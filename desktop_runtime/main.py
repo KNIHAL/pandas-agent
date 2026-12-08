@@ -8,33 +8,48 @@ This is the process Tauri spawns as a sidecar for the desktop app. It:
 
 BYOK: the frontend sends the user's own API key + provider + model on each
 request. Nothing is persisted server-side except the local SQLite catalogs
-under ~/.panda-agent and whatever the investigation store / dataset
+under ~/.causly-analyst and whatever the investigation store / dataset
 registry hold in-memory for the life of the process.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from agent_core import AgentLoop, ConversationContext, Role, tool_specs_from_gateway
+from agent_core import (
+    AgentCancelled,
+    AgentLoop,
+    ConversationContext,
+    error_code,
+    friendly_error_message,
+    tool_specs_from_gateway,
+)
 from agent_core.providers import ClaudeProvider, GeminiProvider, GroqProvider
 from artifacts_visualization.chart_html import CHARTS_DIR
 from artifacts_visualization.gateway_adapter import make_artifacts_visualization_contracts
 from artifacts_visualization.repository import ArtifactRepository
 from connectors.csv_connector import CSVConnector
+from connectors.errors import EntityNotFoundError
 from connectors.excel_connector import ExcelConnector
 from connectors.gateway_adapter import make_connector_contracts
 from connectors.registry import DatasetRegistry
+from desktop_runtime import data_files
+from desktop_runtime.app_paths import resolve_app_data_dir
+from desktop_runtime.connections import ConnectionManager, ConnectionSetupError
+from desktop_runtime.lifecycle import watch_parent_if_requested
+from desktop_runtime.security import install_security, runtime_token
 from data_catalog import CatalogRepository, make_data_catalog_contracts
 from data_catalog import make_engine as make_catalog_engine
 from data_catalog import make_session_factory as make_catalog_session_factory
@@ -63,8 +78,7 @@ from tool_gateway.contracts import Permission
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("desktop_runtime")
 
-APP_DATA_DIR = Path.home() / ".panda-agent"
-APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+APP_DATA_DIR = resolve_app_data_dir()
 
 
 DATA_DIR_FILE = APP_DATA_DIR / "data_dir.txt"
@@ -72,13 +86,13 @@ DATA_DIR_FILE = APP_DATA_DIR / "data_dir.txt"
 
 def load_data_folder() -> Path:
     """The folder CSV/Excel files are read from: $CAUSLY_DATA_DIR, else the last folder the
-    user picked (saved in data_dir.txt), else ~/.panda-agent/data."""
+    user picked (saved in data_dir.txt), else ~/.causly-analyst/data."""
     env = os.environ.get("CAUSLY_DATA_DIR")
     if env:
         return Path(env).expanduser()
     try:
         saved = DATA_DIR_FILE.read_text(encoding="utf-8").strip()
-        if saved:
+        if saved and Path(saved).is_dir():
             return Path(saved)
     except OSError:
         pass
@@ -112,6 +126,7 @@ class Runtime:
     settings: SettingsRepository
     datasets: DatasetRegistry
     data_roots: list[Path]
+    connections: ConnectionManager
 
 
 def build_runtime() -> Runtime:
@@ -172,11 +187,16 @@ def build_runtime() -> Runtime:
         settings=settings_repo,
         datasets=dataset_registry,
         data_roots=data_roots,
+        connections=ConnectionManager(dataset_registry, settings_repo),
     )
 
 
 RUNTIME = build_runtime()
 GATEWAY = RUNTIME.gateway
+
+# Saved connections reconnect in the background: some connectors talk to the network
+# while they are created, and the server must not wait for that before it can answer.
+threading.Thread(target=RUNTIME.connections.load_saved, name="load-connections", daemon=True).start()
 
 PROVIDERS = {
     "claude": ClaudeProvider,
@@ -184,15 +204,8 @@ PROVIDERS = {
     "groq": GroqProvider,
 }
 
-app = FastAPI(title="Panda Agent Runtime")
-app.add_middleware(
-    CORSMiddleware,
-    # Local-only sidecar bound to 127.0.0.1 and only ever reached from the
-    # app's own Tauri webview â€” not exposed to the wider network.
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title="Causly Analyst Runtime")
+install_security(app, token=runtime_token())
 
 
 class ChatMessage(BaseModel):
@@ -353,6 +366,106 @@ def set_data_folder(body: DataFolderIn) -> dict[str, Any]:
     return get_data_folder()
 
 
+def _data_root() -> Path:
+    if not RUNTIME.data_roots:
+        raise HTTPException(status_code=400, detail="No data folder is selected.")
+    return RUNTIME.data_roots[0]
+
+
+@app.get("/data-folder/files")
+def list_data_files() -> dict[str, Any]:
+    """Every CSV file and Excel sheet in the data folder, with size and modified time."""
+    root = _data_root()
+    csv_entities = RUNTIME.datasets.get_connector("csv").list_entities()
+    excel_entities = RUNTIME.datasets.get_connector("excel").list_entities()
+    return {"path": str(root), "files": data_files.describe_files(root, csv_entities, excel_entities)}
+
+
+@app.get("/data-folder/preview")
+def preview_data_file(entity: str, limit: int = 20) -> dict[str, Any]:
+    """First rows of a file: `entity` is `file.csv` or `file.xlsx#Sheet` (as listed above)."""
+    root = _data_root()
+    try:
+        return data_files.preview(root, entity, limit)
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not read '{entity}': {exc}")
+
+
+@app.put("/data-folder/files/{filename}")
+async def upload_data_file(
+    filename: str, request: Request, overwrite: bool = False
+) -> dict[str, Any]:
+    """Save the request body (raw bytes, not multipart) as `filename` in the data folder.
+
+    Answers 409 if the file exists and `overwrite` is not set, 415 for an unsupported
+    extension, 413 above the size cap. The updated file list comes back with it.
+    """
+    root = _data_root()
+    try:
+        writer = data_files.UploadWriter(root, filename, overwrite=overwrite)
+    except data_files.UploadError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    try:
+        async for chunk in request.stream():
+            writer.write(chunk)
+        saved = writer.commit()
+    except data_files.UploadError as exc:
+        writer.abort()
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    except BaseException:
+        writer.abort()
+        raise
+    return {"saved": saved.name, **list_data_files()}
+
+
+class ConnectionIn(BaseModel):
+    params: dict[str, Any] = {}
+
+
+@app.get("/connections/types")
+def connection_types() -> dict[str, Any]:
+    """What can be connected and the fields each type needs (the UI builds its forms from this)."""
+    return {"types": RUNTIME.connections.types()}
+
+
+@app.get("/connections")
+def list_connections() -> dict[str, Any]:
+    """Saved connections. Secret fields come back masked, never in clear."""
+    return {"connections": RUNTIME.connections.list()}
+
+
+@app.put("/connections/{type_id}")
+def save_connection(type_id: str, body: ConnectionIn) -> dict[str, Any]:
+    """Validate, test and save a connection, replacing the saved one of this type.
+
+    A secret sent back empty or masked keeps its stored value. Nothing is saved
+    unless the connection actually works.
+    """
+    try:
+        return RUNTIME.connections.save(type_id, body.params)
+    except ConnectionSetupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@app.post("/connections/{type_id}/test")
+def test_saved_connection(type_id: str) -> dict[str, Any]:
+    """Re-check a saved connection: {ok, message}."""
+    try:
+        return RUNTIME.connections.test(type_id)
+    except ConnectionSetupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@app.delete("/connections/{type_id}", status_code=204)
+def delete_connection(type_id: str) -> None:
+    try:
+        RUNTIME.connections.remove(type_id)
+    except ConnectionSetupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
 def _resolve_provider_choice(req: ChatRequest) -> tuple[str, str, str | None]:
     """Returns (provider_name, api_key, model). Falls back to the default
     Provider saved in Settings when the request doesn't specify one."""
@@ -457,8 +570,14 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
+def _swallow_task_result(task: "asyncio.Future[Any]") -> None:
+    """Mark a worker's outcome as retrieved so an abandoned run doesn't log noise."""
+    if not task.cancelled():
+        task.exception()
+
+
 @app.post("/chat")
-def chat(req: ChatRequest) -> StreamingResponse:
+async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
     try:
         provider = _make_provider(req)
     except Exception as e:  # noqa: BLE001 - surfaced to the frontend as a normal HTTP error
@@ -480,25 +599,55 @@ def chat(req: ChatRequest) -> StreamingResponse:
     tools = tool_specs_from_gateway(GATEWAY)
     loop = AgentLoop(provider=provider, tool_executor=GATEWAY, tools=tools)
 
-    def stream():
+    cancel = threading.Event()
+
+    async def stream():
+        # The agent loop blocks (model calls + tool runs), so it runs in a worker thread
+        # and hands events to this coroutine through a queue. They are forwarded as SSE the
+        # moment they happen: token (model text), retry (discard streamed text), tool_call,
+        # tool_result, then final (or error). While idle this also watches for the client
+        # going away: the UI's Stop button aborts the request. Cancellation is cooperative:
+        # the loop checks the flag between model calls and tool calls, so no further work
+        # starts (a model call already in flight still finishes).
+        events: asyncio.Queue[tuple[str, dict[str, Any] | None]] = asyncio.Queue()
+        main_loop = asyncio.get_running_loop()
+
+        def emit(kind: str, data: dict[str, Any] | None) -> None:
+            main_loop.call_soon_threadsafe(events.put_nowait, (kind, data))
+
+        def work() -> None:
+            try:
+                final = loop.run(context, should_cancel=cancel.is_set, on_event=emit)
+                emit("final", {"content": final.content})
+            except AgentCancelled:
+                pass
+            except Exception as e:  # noqa: BLE001 - boundary: never let the SSE stream die silently
+                logger.exception("chat stream failed")
+                emit("error", {"message": friendly_error_message(e), "code": error_code(e)})
+            finally:
+                emit("done", None)
+
+        worker = asyncio.ensure_future(asyncio.to_thread(work))
+        worker.add_done_callback(_swallow_task_result)
         try:
-            # V1: run the full loop server-side, then emit what happened as
-            # a small sequence of SSE events (tool calls/results, then the
-            # final answer). Token-level streaming from LLMProvider.complete
-            # is a follow-up upgrade â€” tool-call progress is already visible
-            # via these events, which is what the desktop UI needs first.
-            before = len(context.messages)
-            final = loop.run(context)
-            for msg in context.messages[before:-1]:
-                if msg.role == Role.ASSISTANT and msg.tool_calls:
-                    for tc in msg.tool_calls:
-                        yield _sse("tool_call", {"name": tc.name, "arguments": tc.arguments})
-                elif msg.role == Role.TOOL:
-                    yield _sse("tool_result", {"name": msg.name, "content": msg.content})
-            yield _sse("final", {"content": final.content})
-        except Exception as e:  # noqa: BLE001 - boundary: never let the SSE stream die silently
-            logger.exception("chat stream failed")
-            yield _sse("error", {"message": str(e)})
+            last_poll = time.monotonic()
+            while True:
+                try:
+                    kind, data = await asyncio.wait_for(events.get(), timeout=0.25)
+                except asyncio.TimeoutError:
+                    kind, data = "", None
+                # Poll on a clock, not only when idle: a steady stream of events must not
+                # hide a client that has gone away.
+                if time.monotonic() - last_poll >= 0.25:
+                    last_poll = time.monotonic()
+                    if await request.is_disconnected():
+                        return
+                if kind == "done":
+                    return
+                if kind:
+                    yield _sse(kind, data or {})
+        finally:
+            cancel.set()
 
     return StreamingResponse(stream(), media_type="text/event-stream")
 
@@ -506,6 +655,8 @@ def chat(req: ChatRequest) -> StreamingResponse:
 def main() -> None:
     import uvicorn
 
+    # When the desktop shell started us, exit with it (see lifecycle.py).
+    watch_parent_if_requested()
     uvicorn.run(app, host="127.0.0.1", port=8765, log_level="info")
 
 

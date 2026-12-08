@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname, useRouter } from "next/navigation";
 import { SidebarItem } from "./SidebarItem";
 import ThemeToggle from "./ThemeToggle";
 import {
@@ -15,6 +16,15 @@ export const NEW_ANALYSIS_EVENT = "causly:new-analysis";
  * never shifts, so there is no layout jump).
  */
 export function Sidebar() {
+  const pathname = usePathname();
+  const router = useRouter();
+
+  // On other pages there is no chat mounted to clear: open a fresh one.
+  const startNewAnalysis = () => {
+    if (pathname === "/") window.dispatchEvent(new Event(NEW_ANALYSIS_EVENT));
+    else router.push("/");
+  };
+
   return (
     <div className="relative w-16 shrink-0">
       <aside
@@ -28,9 +38,6 @@ export function Sidebar() {
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-text-primary font-display text-xl leading-none text-background">
             C
           </span>
-          <span className="whitespace-nowrap font-display text-xl text-text-primary opacity-0 transition-opacity duration-200 group-hover/rail:opacity-100 group-hover/rail:delay-100">
-            Causly Analyst
-          </span>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1 p-3">
@@ -38,7 +45,7 @@ export function Sidebar() {
             primary
             label={newAnalysis.label}
             icon={newAnalysis.icon}
-            onClick={() => window.dispatchEvent(new Event(NEW_ANALYSIS_EVENT))}
+            onClick={startNewAnalysis}
           />
 
           <div className="mt-3 space-y-1">

@@ -1,7 +1,7 @@
 [package]
 name = "app"
 version = "0.1.0"
-description = "A Tauri App"
+description = "Causly Analyst: a local-first AI data analyst"
 authors = ["you"]
 license = ""
 repository = ""
@@ -24,3 +24,5 @@ log = "0.4"
 tauri = { version = "2.11.6", features = [] }
 tauri-plugin-log = "2"
 tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+uuid = { version = "1", features = ["v4"] }

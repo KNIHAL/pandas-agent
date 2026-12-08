@@ -8,6 +8,7 @@ network.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import anthropic
@@ -114,6 +115,28 @@ class ClaudeProvider(LLMProvider):
         max_tokens: int = 4096,
         temperature: float = 0.0,
     ) -> LLMResponse:
+        kwargs = self._build_kwargs(messages, tools, system, max_tokens, temperature)
+
+        try:
+            response = self._client.messages.create(**kwargs)
+        except LLMProviderError:
+            raise
+        except Exception as e:  # noqa: BLE001 - adapter boundary, wrap everything
+            raise LLMProviderError(f"Claude call failed: {e}") from e
+
+        try:
+            return _from_anthropic_response(response)
+        except Exception as e:  # noqa: BLE001
+            raise LLMProviderError(f"Failed to parse Claude response: {e}") from e
+
+    def _build_kwargs(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec] | None,
+        system: str | None,
+        max_tokens: int,
+        temperature: float,
+    ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "model": self._model,
             "max_tokens": max_tokens,
@@ -125,15 +148,31 @@ class ClaudeProvider(LLMProvider):
         tool_dicts = _to_anthropic_tools(tools)
         if tool_dicts:
             kwargs["tools"] = tool_dicts
+        return kwargs
+
+    def complete_stream(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec] | None = None,
+        *,
+        system: str | None = None,
+        max_tokens: int = 4096,
+        temperature: float = 0.0,
+        on_text: Callable[[str], None],
+    ) -> LLMResponse:
+        kwargs = self._build_kwargs(messages, tools, system, max_tokens, temperature)
 
         try:
-            response = self._client.messages.create(**kwargs)
+            with self._client.messages.stream(**kwargs) as stream:
+                for text in stream.text_stream:
+                    on_text(text)
+                final = stream.get_final_message()
         except LLMProviderError:
             raise
         except Exception as e:  # noqa: BLE001 - adapter boundary, wrap everything
             raise LLMProviderError(f"Claude call failed: {e}") from e
 
         try:
-            return _from_anthropic_response(response)
+            return _from_anthropic_response(final)
         except Exception as e:  # noqa: BLE001
             raise LLMProviderError(f"Failed to parse Claude response: {e}") from e

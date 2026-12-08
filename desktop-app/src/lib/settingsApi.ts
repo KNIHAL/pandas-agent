@@ -1,4 +1,4 @@
-import { RUNTIME_URL } from "./api";
+import { runtimeFetch } from "./runtime";
 
 export interface ProviderConfig {
   id: number;
@@ -44,13 +44,13 @@ async function unwrap<T>(res: Response): Promise<T> {
 // -- providers ---------------------------------------------------------
 
 export async function listProviders(): Promise<ProviderConfig[]> {
-  const res = await fetch(`${RUNTIME_URL}/settings/providers`);
+  const res = await runtimeFetch(`/settings/providers`);
   const data = await unwrap<{ providers: ProviderConfig[] }>(res);
   return data.providers;
 }
 
 export async function createProvider(input: ProviderInput): Promise<ProviderConfig> {
-  const res = await fetch(`${RUNTIME_URL}/settings/providers`, {
+  const res = await runtimeFetch(`/settings/providers`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -62,7 +62,7 @@ export async function updateProvider(
   id: number,
   input: Partial<ProviderInput>,
 ): Promise<ProviderConfig> {
-  const res = await fetch(`${RUNTIME_URL}/settings/providers/${id}`, {
+  const res = await runtimeFetch(`/settings/providers/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -71,21 +71,21 @@ export async function updateProvider(
 }
 
 export async function deleteProvider(id: number): Promise<void> {
-  const res = await fetch(`${RUNTIME_URL}/settings/providers/${id}`, { method: "DELETE" });
+  const res = await runtimeFetch(`/settings/providers/${id}`, { method: "DELETE" });
   await unwrap<void>(res);
 }
 
 // -- system prompt -------------------------------------------------------
 
 export async function getSystemPrompt(): Promise<{ custom_instructions: string; resolved_preview: string }> {
-  const res = await fetch(`${RUNTIME_URL}/settings/system-prompt`);
+  const res = await runtimeFetch(`/settings/system-prompt`);
   return unwrap(res);
 }
 
 export async function updateSystemPrompt(
   customInstructions: string,
 ): Promise<{ custom_instructions: string; resolved_preview: string }> {
-  const res = await fetch(`${RUNTIME_URL}/settings/system-prompt`, {
+  const res = await runtimeFetch(`/settings/system-prompt`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ custom_instructions: customInstructions }),
@@ -96,13 +96,13 @@ export async function updateSystemPrompt(
 // -- data source mapping ---------------------------------------------------
 
 export async function listDataSources(): Promise<DataSourceMapping[]> {
-  const res = await fetch(`${RUNTIME_URL}/settings/data-sources`);
+  const res = await runtimeFetch(`/settings/data-sources`);
   const data = await unwrap<{ data_sources: DataSourceMapping[] }>(res);
   return data.data_sources;
 }
 
 export async function createDataSource(input: DataSourceMappingInput): Promise<DataSourceMapping> {
-  const res = await fetch(`${RUNTIME_URL}/settings/data-sources`, {
+  const res = await runtimeFetch(`/settings/data-sources`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -114,7 +114,7 @@ export async function updateDataSource(
   id: number,
   input: Partial<DataSourceMappingInput>,
 ): Promise<DataSourceMapping> {
-  const res = await fetch(`${RUNTIME_URL}/settings/data-sources/${id}`, {
+  const res = await runtimeFetch(`/settings/data-sources/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -123,6 +123,6 @@ export async function updateDataSource(
 }
 
 export async function deleteDataSource(id: number): Promise<void> {
-  const res = await fetch(`${RUNTIME_URL}/settings/data-sources/${id}`, { method: "DELETE" });
+  const res = await runtimeFetch(`/settings/data-sources/${id}`, { method: "DELETE" });
   await unwrap<void>(res);
 }

@@ -16,13 +16,48 @@ Three tables:
 from __future__ import annotations
 
 import datetime as dt
+import json
 
-from sqlalchemy import Boolean, DateTime, String, Text
+from sqlalchemy import Boolean, DateTime, String, Text, TypeDecorator
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from .secret_box import get_box
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class EncryptedText(TypeDecorator):
+    """A string stored encrypted (see secret_box.py); reads and writes plain strings."""
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        return None if value is None else get_box().encrypt(value)
+
+    def process_result_value(self, value, dialect):
+        return None if value is None else get_box().decrypt(value)
+
+
+class EncryptedJSON(TypeDecorator):
+    """A JSON-serialisable value stored encrypted; reads and writes plain dicts."""
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        return None if value is None else get_box().encrypt(json.dumps(value))
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        text = get_box().decrypt(value)
+        try:
+            return json.loads(text) if text else {}
+        except ValueError:
+            return {}
 
 
 class Provider(Base):
@@ -31,7 +66,7 @@ class Provider(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
 
     provider_name: Mapped[str] = mapped_column(String(64))  # claude / gemini / groq
-    api_key: Mapped[str] = mapped_column(Text)
+    api_key: Mapped[str] = mapped_column(EncryptedText)  # encrypted at rest
     model_name: Mapped[str] = mapped_column(String(128))
     display_label: Mapped[str] = mapped_column(String(128))  # user's own name, e.g. "Fast"
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -85,6 +120,27 @@ class DataSourceMapping(Base):
             "data_type_label": self.data_type_label,
             "description": self.description,
         }
+
+
+class Connection(Base):
+    """A saved data-source connection: one per connector type (e.g. "postgres").
+
+    `params` holds the connector's constructor arguments, secrets included, so it is
+    protected exactly like the provider API keys above. The HTTP API never returns the
+    secret values.
+    """
+
+    __tablename__ = "connections"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    type: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # connector name
+    params: Mapped[dict] = mapped_column(EncryptedJSON, default=dict)  # encrypted at rest
+
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.now(dt.UTC))
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, default=lambda: dt.datetime.now(dt.UTC), onupdate=lambda: dt.datetime.now(dt.UTC)
+    )
 
 
 def _mask(key: str) -> str:

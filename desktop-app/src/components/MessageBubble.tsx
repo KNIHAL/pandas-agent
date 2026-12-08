@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Square } from "lucide-react";
 import type { ChatTurn } from "@/lib/types";
 import { chartUrlFromResult, pairToolSteps } from "@/lib/toolSteps";
 import ChartCard from "./chat/ChartCard";
@@ -57,13 +57,30 @@ export default function MessageBubble({
         </div>
       ))}
 
-      {turn.error ? (
+      {turn.stopped ? (
+        <div className="space-y-2">
+          {turn.content && (
+            <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-text-primary">
+              {turn.content}
+            </p>
+          )}
+        <div className="animate-rise flex items-center gap-2 font-mono text-xs text-text-muted">
+          <Square size={10} fill="currentColor" />
+          Stopped
+        </div>
+              </div>
+      ) : turn.error ? (
         <div className="animate-rise flex items-start gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-sm text-danger">
           <AlertCircle size={15} className="mt-0.5 shrink-0" />
           <span className="whitespace-pre-wrap">{turn.content}</span>
         </div>
+      ) : turn.streaming ? (
+        <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-text-primary">
+          {turn.content}
+          <span className="caret" />
+        </p>
       ) : turn.content ? (
-        <TypedText text={turn.content} animate={pending} />
+        <TypedText text={turn.content} animate={pending && !turn.streamed} />
       ) : pending ? (
         <div className="flex items-center gap-2.5 font-mono text-xs text-text-muted">
           <span className="pulse-ring h-2 w-2 rounded-full bg-accent" />

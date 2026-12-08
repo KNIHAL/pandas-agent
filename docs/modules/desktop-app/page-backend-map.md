@@ -1,4 +1,6 @@
-last updated: 2026-09-25
+last updated: 2026-12-04
+
+- NOTE: partly stale. Settings backend now exists, Help Center page was dropped, History is localStorage-only. Current state: docs/STATUS.md.
 
 # desktop-app — Sidebar Pages → Backend Map
 

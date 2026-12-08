@@ -12,14 +12,23 @@ class ArtifactRepository:
         self._session_factory = session_factory
 
     def finalize(self, *, artifact_type: str, title: str, file_path: str, generator_config: dict) -> dict:
+        # One record per file: finalizing the same file again (e.g. the agent calls
+        # finalize_artifact on a chart that was already registered automatically)
+        # updates that record instead of creating a duplicate.
         with self._session_factory() as session:
-            record = ArtifactRecord(
-                artifact_type=artifact_type,
-                title=title,
-                file_path=file_path,
-                generator_config=generator_config,
-            )
-            session.add(record)
+            record = session.query(ArtifactRecord).filter_by(file_path=file_path).first()
+            if record is None:
+                record = ArtifactRecord(
+                    artifact_type=artifact_type,
+                    title=title,
+                    file_path=file_path,
+                    generator_config=generator_config,
+                )
+                session.add(record)
+            else:
+                record.artifact_type = artifact_type
+                record.title = title
+                record.generator_config = generator_config
             session.commit()
             session.refresh(record)
             return record.to_detail()
