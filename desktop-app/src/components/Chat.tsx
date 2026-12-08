@@ -1,20 +1,42 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUp, BarChart3, Folder, Search, Sigma, Table2 } from "lucide-react";
+import { ArrowUp, BarChart3, Folder, Plus, Search, Sigma, Square, Table2 } from "lucide-react";
 import { checkHealth, streamChat } from "@/lib/api";
 import { getChat, newId, saveChat } from "@/lib/chatStore";
-import { baseName, describeError, getDataFolder, type DataFolder } from "@/lib/dataApi";
+import {
+  askAboutFilePrompt,
+  baseName,
+  describeError,
+  listDataFiles,
+  type DataFileList,
+  type UploadResult,
+} from "@/lib/dataApi";
+import { useFileUpload } from "@/lib/useFileUpload";
 import { listProviders, updateProvider, type ProviderConfig } from "@/lib/settingsApi";
 import type { ChatTurn } from "@/lib/types";
 import MessageBubble from "./MessageBubble";
 import ModelPicker from "./chat/ModelPicker";
+import UploadStatus from "./data/UploadStatus";
 import { NEW_ANALYSIS_EVENT } from "./sidebar/Sidebar";
 
 // Unique across reloads: restored chats keep their turn ids.
 const nextId = newId;
+
+/** History sent to the runtime: drops failed/stopped answers together with the question they belonged to. */
+function historyOf(turns: ChatTurn[]): ChatTurn[] {
+  const out: ChatTurn[] = [];
+  for (const t of turns) {
+    if (t.role === "assistant" && (t.error || t.stopped)) {
+      if (out[out.length - 1]?.role === "user") out.pop();
+      continue;
+    }
+    out.push(t);
+  }
+  return out;
+}
 
 const SUGGESTIONS = [
   { icon: Table2, text: "Profile my dataset: columns, types, missing values" },
@@ -32,13 +54,25 @@ export default function Chat() {
   const [turns, setTurns] = useState<ChatTurn[]>(() => getChat(chatParam)?.turns ?? []);
   const savedTurnsRef = useRef(turns);
   const [input, setInput] = useState(prefill ?? "");
-  const [folder, setFolder] = useState<DataFolder | null>(null);
+  const [folder, setFolder] = useState<DataFileList | null>(null);
   const [busy, setBusy] = useState(false);
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [runtimeUp, setRuntimeUp] = useState<boolean | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const busyRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // A file uploaded from the composer: refresh the folder chip and, if the
+  // box is empty, start the question for the user.
+  const handleSaved = useCallback((r: UploadResult) => {
+    setFolder({ path: r.path, files: r.files });
+    const entity = r.files.find((f) => f.name === r.saved)?.entity ?? r.saved;
+    setInput((cur) => (cur.trim() ? cur : askAboutFilePrompt(entity)));
+    inputRef.current?.focus();
+  }, []);
+  const upload = useFileUpload(handleSaved);
 
   useEffect(() => {
     let cancelled = false;
@@ -63,11 +97,19 @@ export default function Chat() {
     };
   }, []);
 
+  // Leaving the page mid-answer stops the run on the runtime too.
+  useEffect(() => {
+    return () => {
+      // Reads the controller of the run in flight at unmount time, on purpose.
+      abortRef.current?.abort();
+    };
+  }, []);
+
   // Data folder chip: fetched whenever the runtime becomes reachable.
   useEffect(() => {
     if (!runtimeUp) return;
     let cancelled = false;
-    getDataFolder()
+    listDataFiles()
       .then((f) => {
         if (!cancelled) setFolder(f);
       })
@@ -132,6 +174,10 @@ export default function Chat() {
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }
 
+  function stop() {
+    abortRef.current?.abort();
+  }
+
   async function send() {
     const message = input.trim();
 
@@ -164,12 +210,35 @@ export default function Chat() {
     try {
       // No provider/system passed: the runtime resolves the default
       // provider and the resolved system prompt from Settings.
-      for await (const evt of streamChat(message, turns.filter((t) => !t.error))) {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      for await (const evt of streamChat(
+        message,
+        historyOf(turns),
+        undefined,
+        undefined,
+        controller.signal,
+      )) {
         setTurns((t) =>
           t.map((turn) => {
             if (turn.id !== assistantId) return turn;
 
+            if (evt.type === "token") {
+              return {
+                ...turn,
+                content: turn.content + evt.data.text,
+                streaming: true,
+                streamed: true,
+              };
+            }
+
+            if (evt.type === "retry") {
+              return { ...turn, content: "", streaming: false };
+            }
+
             if (evt.type === "tool_call") {
+              // Text streamed before a tool call is narration, not the answer: drop it.
+              turn = { ...turn, content: "", streaming: false };
               return {
                 ...turn,
                 toolActivity: [
@@ -193,6 +262,7 @@ export default function Chat() {
               return {
                 ...turn,
                 content: evt.data.content ?? "",
+                streaming: false,
               };
             }
 
@@ -201,6 +271,7 @@ export default function Chat() {
                 ...turn,
                 content: evt.data.message,
                 error: true,
+                streaming: false,
               };
             }
 
@@ -209,21 +280,31 @@ export default function Chat() {
         );
       }
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") {
+        setTurns((t) =>
+          t.map((turn) =>
+            turn.id === assistantId ? { ...turn, stopped: true, streaming: false } : turn,
+          ),
+        );
+        return;
+      }
       // Network drop mid-request: show it instead of leaving the turn empty.
       setTurns((t) =>
         t.map((turn) =>
           turn.id === assistantId
-            ? { ...turn, content: describeError(e), error: true }
+            ? { ...turn, content: describeError(e), error: true, streaming: false }
             : turn,
         ),
       );
     } finally {
       setBusy(false);
       busyRef.current = false;
+      abortRef.current = null;
     }
   }
 
   const empty = turns.length === 0;
+  const fileCount = folder ? new Set(folder.files.map((f) => f.name)).size : 0;
 
   return (
     <div className="flex h-screen flex-col bg-background">
@@ -249,8 +330,8 @@ export default function Chat() {
             className="flex items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1 font-mono text-[11px] text-text-secondary transition-colors hover:border-accent hover:text-text-primary"
           >
             <Folder size={12} />
-            {folder.path ? baseName(folder.path) : "No folder"} · {folder.csv_files.length}{" "}
-            {folder.csv_files.length === 1 ? "file" : "files"}
+            {folder.path ? baseName(folder.path) : "No folder"} · {fileCount}{" "}
+            {fileCount === 1 ? "file" : "files"}
           </Link>
         )}
         </div>
@@ -308,6 +389,11 @@ export default function Chat() {
       <div className="px-6 pt-2 pb-4">
         <div className="mx-auto w-full max-w-3xl">
           <div className="rounded-2xl border border-border bg-surface-elevated p-2 shadow-sm transition-colors focus-within:border-accent">
+            <UploadStatus
+              state={upload.state}
+              onReplace={upload.replace}
+              onDismiss={upload.dismiss}
+            />
             <textarea
               ref={inputRef}
               value={input}
@@ -326,7 +412,28 @@ export default function Chat() {
               className="block max-h-[200px] w-full resize-none bg-transparent px-2 py-1.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
             />
 
-            <div className="mt-1 flex items-center justify-between">
+            <div className="mt-1 flex items-center gap-1">
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={busy || upload.state.status === "uploading"}
+                aria-label="Upload a CSV or Excel file"
+                title="Upload a CSV or Excel file"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-none disabled:opacity-40"
+              >
+                <Plus size={16} />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,.xlsx,.xls"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) upload.start(file);
+                  e.target.value = "";
+                }}
+              />
+
               <ModelPicker
                 providers={providers}
                 onSelect={selectProvider}
@@ -334,12 +441,17 @@ export default function Chat() {
               />
 
               <button
-                onClick={send}
-                disabled={busy || !input.trim()}
-                aria-label="Send"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground transition-all duration-150 hover:brightness-110 active:scale-95 disabled:scale-100 disabled:opacity-30"
+                onClick={busy ? stop : send}
+                disabled={!busy && !input.trim()}
+                aria-label={busy ? "Stop" : "Send"}
+                title={busy ? "Stop" : "Send"}
+                className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground transition-all duration-150 hover:brightness-110 active:scale-95 disabled:scale-100 disabled:opacity-30"
               >
-                <ArrowUp size={17} strokeWidth={2.4} />
+                {busy ? (
+                  <Square size={13} fill="currentColor" />
+                ) : (
+                  <ArrowUp size={17} strokeWidth={2.4} />
+                )}
               </button>
             </div>
           </div>

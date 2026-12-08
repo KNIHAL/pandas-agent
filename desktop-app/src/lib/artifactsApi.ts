@@ -1,4 +1,4 @@
-import { RUNTIME_URL } from "./api";
+import { runtimeFetch, runtimeUrl } from "./runtime";
 import { chartUrlFromPath } from "./toolSteps";
 
 /** Summary row from GET /artifacts (a finalized chart, export or report). */
@@ -11,7 +11,7 @@ export interface Artifact {
 }
 
 export async function listArtifacts(): Promise<Artifact[]> {
-  const res = await fetch(`${RUNTIME_URL}/artifacts`);
+  const res = await runtimeFetch(`/artifacts`);
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(text || `Request failed (${res.status})`);
@@ -21,7 +21,7 @@ export async function listArtifacts(): Promise<Artifact[]> {
 }
 
 export function downloadUrl(id: number): string {
-  return `${RUNTIME_URL}/artifacts/${id}/download`;
+  return runtimeUrl(`/artifacts/${id}/download`);
 }
 
 /** Charts are viewable in an iframe; other types are download-only. */
