@@ -6,18 +6,29 @@
   Needs the repo's .venv with PyInstaller, and Rust (for the target triple).
 
   PyInstaller's work files go to a temp folder, not into the repo.
+
+  The build is slow, so it can package a copy of the code while you keep working in the repo:
+    -Source  folder with the Python code to package (default: this repo), e.g. a `git archive` export
+    -Python  python.exe that has PyInstaller and the runtime's dependencies (default: the repo's .venv)
+  The binary is always written into this repo's src-tauri/binaries.
 #>
+param(
+  [string]$Source = "",
+  [string]$Python = ""
+)
 $ErrorActionPreference = "Stop"
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-$python = Join-Path $repo ".venv\Scripts\python.exe"
+if (-not $Source) { $Source = $repo }
+if (-not $Python) { $Python = Join-Path $repo ".venv\Scripts\python.exe" }
+$python = $Python
 $triple = ((& rustc -vV) | Select-String -Pattern "^host: (.+)$").Matches[0].Groups[1].Value
 $work = Join-Path ([IO.Path]::GetTempPath()) "causly-sidecar-build"
 $binaries = Join-Path $repo "desktop-app\src-tauri\binaries"
 
 New-Item -ItemType Directory -Force $binaries | Out-Null
 
-Push-Location $repo
+Push-Location $Source
 try {
   # connectors and keyring backends are imported by name at runtime (the connection
   # catalog, the OS credential store), which PyInstaller cannot see by itself.
@@ -25,7 +36,7 @@ try {
     --workpath (Join-Path $work "build") `
     --distpath (Join-Path $work "dist") `
     --specpath $work `
-    --paths $repo `
+    --paths $Source `
     --collect-submodules connectors `
     --collect-submodules keyring.backends `
     desktop_runtime/main.py
