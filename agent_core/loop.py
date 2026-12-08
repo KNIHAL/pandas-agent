@@ -94,6 +94,7 @@ class AgentLoop:
         *,
         max_iterations: int | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        on_event: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> Message:
         """Run the loop until the LLM gives a final answer (no tool_calls).
 
@@ -108,11 +109,16 @@ class AgentLoop:
             if should_cancel is not None and should_cancel():
                 raise AgentCancelled("Run was cancelled.")
 
+        def emit(kind: str, data: dict[str, Any]) -> None:
+            # Live progress for the caller: token / retry / tool_call / tool_result.
+            if on_event is not None:
+                on_event(kind, data)
+
         self.usage = Usage()
 
         for _ in range(limit):
             check_cancel()
-            response = self._complete_with_recovery(context, check_cancel)
+            response = self._complete_with_recovery(context, check_cancel, on_event)
 
             response_usage = getattr(response, "usage", None)
             if response_usage is not None:
@@ -134,12 +140,11 @@ class AgentLoop:
 
             for tool_call in response.tool_calls:
                 check_cancel()
+                emit("tool_call", {"name": tool_call.name, "arguments": tool_call.arguments})
                 result = self._tool_executor.invoke(tool_call.name, tool_call.arguments)
-                context.add_tool_result(
-                    tool_call_id=tool_call.id,
-                    name=tool_call.name,
-                    content=self._truncate(self._result_to_content(result)),
-                )
+                content = self._truncate(self._result_to_content(result))
+                context.add_tool_result(tool_call_id=tool_call.id, name=tool_call.name, content=content)
+                emit("tool_result", {"name": tool_call.name, "content": content})
 
         raise AgentLoopError(f"Exceeded max_iterations ({limit}) without a final answer.")
 
@@ -154,35 +159,50 @@ class AgentLoop:
             "instead of returning raw data.]"
         )
 
+    def _call_provider(
+        self,
+        context: ConversationContext,
+        on_event: Callable[[str, dict[str, Any]], None] | None,
+    ) -> LLMResponse:
+        kwargs: dict[str, Any] = {
+            "tools": self._tools,
+            "system": context.system,
+            "max_tokens": self._max_tokens,
+            "temperature": self._temperature,
+        }
+        if on_event is None:
+            return self._provider.complete(context.history(), **kwargs)
+        return self._provider.complete_stream(
+            context.history(), on_text=lambda text: on_event("token", {"text": text}), **kwargs
+        )
+
     def _complete_with_recovery(
         self,
         context: ConversationContext,
         check_cancel: Callable[[], None] | None = None,
+        on_event: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> LLMResponse:
         """Call the provider with bounded recovery.
 
         - Malformed tool call: tell the model and retry.
         - Rate limit (429) or transient failure (5xx, overload, timeout): back off and
           retry, using the provider's own wait time when it gives one.
-        Anything else, or running out of retries, is raised as-is.
+        Anything else, or running out of retries, is raised as-is. A "retry" event tells
+        listeners to discard any text streamed by the failed attempt.
         """
         parse_retries = 0
         transient_retries = 0
         while True:
             try:
-                return self._provider.complete(
-                    context.history(),
-                    tools=self._tools,
-                    system=context.system,
-                    max_tokens=self._max_tokens,
-                    temperature=self._temperature,
-                )
+                return self._call_provider(context, on_event)
             except LLMProviderError as e:
                 if any(marker in str(e).lower() for marker in _RECOVERABLE_MARKERS):
                     if parse_retries >= self._max_provider_retries:
                         raise
                     parse_retries += 1
                     context.add_user(_RETRY_NOTE)
+                    if on_event is not None:
+                        on_event("retry", {})
                     continue
 
                 info = classify_provider_error(e)
@@ -196,6 +216,8 @@ class AgentLoop:
                 if delay > self._max_backoff_seconds:
                     raise  # asked to wait too long; surface it (the message says how long)
                 transient_retries += 1
+                if on_event is not None:
+                    on_event("retry", {})
                 self._wait(delay, check_cancel)
 
     def _wait(self, seconds: float, check_cancel: Callable[[], None] | None) -> None:

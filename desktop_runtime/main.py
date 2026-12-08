@@ -19,6 +19,7 @@ import logging
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -32,7 +33,6 @@ from agent_core import (
     AgentCancelled,
     AgentLoop,
     ConversationContext,
-    Role,
     error_code,
     friendly_error_message,
     tool_specs_from_gateway,
@@ -555,38 +555,50 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
     cancel = threading.Event()
 
     async def stream():
-        # The loop blocks (model calls + tool runs), so it runs in a worker thread
-        # while this coroutine watches for the client going away: the UI's Stop
-        # button aborts the request. Cancellation is cooperative: the loop checks
-        # the flag between model calls and tool calls, so no further work starts
-        # (a model call that is already in flight still finishes).
-        # V1 then emits what happened as SSE events (tool calls/results, then the
-        # final answer); token-level streaming is a follow-up.
-        before = len(context.messages)
-        task = asyncio.ensure_future(
-            asyncio.to_thread(loop.run, context, should_cancel=cancel.is_set)
-        )
-        task.add_done_callback(_swallow_task_result)
+        # The agent loop blocks (model calls + tool runs), so it runs in a worker thread
+        # and hands events to this coroutine through a queue. They are forwarded as SSE the
+        # moment they happen: token (model text), retry (discard streamed text), tool_call,
+        # tool_result, then final (or error). While idle this also watches for the client
+        # going away: the UI's Stop button aborts the request. Cancellation is cooperative:
+        # the loop checks the flag between model calls and tool calls, so no further work
+        # starts (a model call already in flight still finishes).
+        events: asyncio.Queue[tuple[str, dict[str, Any] | None]] = asyncio.Queue()
+        main_loop = asyncio.get_running_loop()
+
+        def emit(kind: str, data: dict[str, Any] | None) -> None:
+            main_loop.call_soon_threadsafe(events.put_nowait, (kind, data))
+
+        def work() -> None:
+            try:
+                final = loop.run(context, should_cancel=cancel.is_set, on_event=emit)
+                emit("final", {"content": final.content})
+            except AgentCancelled:
+                pass
+            except Exception as e:  # noqa: BLE001 - boundary: never let the SSE stream die silently
+                logger.exception("chat stream failed")
+                emit("error", {"message": friendly_error_message(e), "code": error_code(e)})
+            finally:
+                emit("done", None)
+
+        worker = asyncio.ensure_future(asyncio.to_thread(work))
+        worker.add_done_callback(_swallow_task_result)
         try:
+            last_poll = time.monotonic()
             while True:
-                done, _ = await asyncio.wait({task}, timeout=0.25)
-                if done:
-                    break
-                if await request.is_disconnected():
+                try:
+                    kind, data = await asyncio.wait_for(events.get(), timeout=0.25)
+                except asyncio.TimeoutError:
+                    kind, data = "", None
+                # Poll on a clock, not only when idle: a steady stream of events must not
+                # hide a client that has gone away.
+                if time.monotonic() - last_poll >= 0.25:
+                    last_poll = time.monotonic()
+                    if await request.is_disconnected():
+                        return
+                if kind == "done":
                     return
-            final = task.result()
-            for msg in context.messages[before:-1]:
-                if msg.role == Role.ASSISTANT and msg.tool_calls:
-                    for tc in msg.tool_calls:
-                        yield _sse("tool_call", {"name": tc.name, "arguments": tc.arguments})
-                elif msg.role == Role.TOOL:
-                    yield _sse("tool_result", {"name": msg.name, "content": msg.content})
-            yield _sse("final", {"content": final.content})
-        except AgentCancelled:
-            return
-        except Exception as e:  # noqa: BLE001 - boundary: never let the SSE stream die silently
-            logger.exception("chat stream failed")
-            yield _sse("error", {"message": friendly_error_message(e), "code": error_code(e)})
+                if kind:
+                    yield _sse(kind, data or {})
         finally:
             cancel.set()
 
