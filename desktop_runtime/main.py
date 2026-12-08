@@ -8,7 +8,7 @@ This is the process Tauri spawns as a sidecar for the desktop app. It:
 
 BYOK: the frontend sends the user's own API key + provider + model on each
 request. Nothing is persisted server-side except the local SQLite catalogs
-under ~/.panda-agent and whatever the investigation store / dataset
+under ~/.causly-analyst and whatever the investigation store / dataset
 registry hold in-memory for the life of the process.
 """
 from __future__ import annotations
@@ -47,6 +47,7 @@ from connectors.excel_connector import ExcelConnector
 from connectors.gateway_adapter import make_connector_contracts
 from connectors.registry import DatasetRegistry
 from desktop_runtime import data_files
+from desktop_runtime.app_paths import resolve_app_data_dir
 from data_catalog import CatalogRepository, make_data_catalog_contracts
 from data_catalog import make_engine as make_catalog_engine
 from data_catalog import make_session_factory as make_catalog_session_factory
@@ -75,8 +76,7 @@ from tool_gateway.contracts import Permission
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("desktop_runtime")
 
-APP_DATA_DIR = Path.home() / ".panda-agent"
-APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+APP_DATA_DIR = resolve_app_data_dir()
 
 
 DATA_DIR_FILE = APP_DATA_DIR / "data_dir.txt"
@@ -84,13 +84,13 @@ DATA_DIR_FILE = APP_DATA_DIR / "data_dir.txt"
 
 def load_data_folder() -> Path:
     """The folder CSV/Excel files are read from: $CAUSLY_DATA_DIR, else the last folder the
-    user picked (saved in data_dir.txt), else ~/.panda-agent/data."""
+    user picked (saved in data_dir.txt), else ~/.causly-analyst/data."""
     env = os.environ.get("CAUSLY_DATA_DIR")
     if env:
         return Path(env).expanduser()
     try:
         saved = DATA_DIR_FILE.read_text(encoding="utf-8").strip()
-        if saved:
+        if saved and Path(saved).is_dir():
             return Path(saved)
     except OSError:
         pass
