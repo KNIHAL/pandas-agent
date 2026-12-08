@@ -28,9 +28,6 @@ export function Sidebar() {
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-text-primary font-display text-xl leading-none text-background">
             C
           </span>
-          <span className="whitespace-nowrap font-display text-xl text-text-primary opacity-0 transition-opacity duration-200 group-hover/rail:opacity-100 group-hover/rail:delay-100">
-            Causly Analyst
-          </span>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1 p-3">

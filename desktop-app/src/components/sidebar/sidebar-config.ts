@@ -1,7 +1,6 @@
 import {
   Clock3,
   Database,
-  File,
   Package,
   Settings,
   HelpCircle,
@@ -10,8 +9,7 @@ import {
 
 export const sidebarItems = [
   { label: "History", icon: Clock3 },
-  { label: "Data Resources", icon: Database },
-  { label: "Files", icon: File },
+  { label: "Data", icon: Database, href: "/data" },
   { label: "Artifacts", icon: Package },
 ];
 
