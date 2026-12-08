@@ -9,6 +9,7 @@ rebuild the file later from the same analysis result, with no re-analysis.
 """
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 
@@ -41,6 +42,8 @@ from artifacts_visualization.repository import ArtifactRepository
 if TYPE_CHECKING:
     import pandas as pd
 
+logger = logging.getLogger(__name__)
+
 _EXPORTERS = {
     "csv": lambda data, title, prefix: export_csv(data, prefix),
     "excel": lambda data, title, prefix: export_excel(data, prefix),
@@ -53,11 +56,16 @@ def make_artifacts_visualization_contracts(
     timeout_seconds: float = 15.0,
     *,
     dataset_resolver: Optional[Callable[[str], "pd.DataFrame"]] = None,
+    auto_finalize: bool = True,
 ) -> list[ToolContract]:
     """Build all artifacts-visualization ToolContracts for a given repository.
 
     `dataset_resolver(dataset_id) -> DataFrame` is injected (wired in the runtime) so this
     module does not depend on the connectors package.
+
+    With `auto_finalize` (default), every chart/export/report the tools produce is also
+    recorded as an artifact, so it appears in the Artifacts page without the agent having
+    to call finalize_artifact (which stays available and is idempotent per file).
     """
 
     def _frame(inp: GenerateChartInput) -> "pd.DataFrame":
@@ -70,7 +78,7 @@ def make_artifacts_visualization_contracts(
                 raise ValueError(f"Unknown dataset_id '{inp.dataset_id}'.") from exc
         return chart_data.frame_from_columns([{"name": c.name, "values": c.values} for c in inp.columns])
 
-    def generate_chart(inp: GenerateChartInput) -> GenerateChartOutput:
+    def _build_chart(inp: GenerateChartInput) -> GenerateChartOutput:
         payload = chart_data.prepare(
             _frame(inp),
             chart_type=inp.chart_type,
@@ -90,15 +98,43 @@ def make_artifacts_visualization_contracts(
             status="SUCCESS", html_path=html_path, chart_type=inp.chart_type, summary=payload["subtitle"]
         )
 
-    def export_dataset(inp: ExportDatasetInput) -> ExportDatasetOutput:
+    def _build_export(inp: ExportDatasetInput) -> ExportDatasetOutput:
         exporter = _EXPORTERS[inp.format]
         path = exporter(inp.data, inp.title, inp.filename_prefix)
         return ExportDatasetOutput(status="SUCCESS", format=inp.format, file_path=path)
 
-    def generate_report(inp: GenerateReportInput) -> GenerateReportOutput:
+    def _build_report(inp: GenerateReportInput) -> GenerateReportOutput:
         sections = [s.model_dump() for s in inp.sections]
         path = export_report(inp.title, sections, inp.filename_prefix)
         return GenerateReportOutput(status="SUCCESS", file_path=path)
+
+    def _register(artifact_type: str, title: str, file_path: str, config: dict) -> int | None:
+        """Record a working output as an artifact. Best-effort: a storage failure must not fail the tool."""
+        if not auto_finalize:
+            return None
+        try:
+            record = repo.finalize(
+                artifact_type=artifact_type, title=title, file_path=file_path, generator_config=config
+            )
+            return record["id"]
+        except Exception:  # noqa: BLE001 - registration is best-effort
+            logger.warning("Could not register %s artifact %s", artifact_type, file_path, exc_info=True)
+            return None
+
+    def generate_chart(inp: GenerateChartInput) -> GenerateChartOutput:
+        out = _build_chart(inp)
+        out.artifact_id = _register("chart", inp.title, out.html_path, inp.model_dump(mode="json"))
+        return out
+
+    def export_dataset(inp: ExportDatasetInput) -> ExportDatasetOutput:
+        out = _build_export(inp)
+        out.artifact_id = _register(inp.format, inp.title, out.file_path, inp.model_dump(mode="json"))
+        return out
+
+    def generate_report(inp: GenerateReportInput) -> GenerateReportOutput:
+        out = _build_report(inp)
+        out.artifact_id = _register("report", inp.title, out.file_path, inp.model_dump(mode="json"))
+        return out
 
     def finalize_artifact(inp: FinalizeArtifactInput) -> FinalizeArtifactOutput:
         record = repo.finalize(
@@ -127,21 +163,21 @@ def make_artifacts_visualization_contracts(
             # Prefer a fresh render from the live dataset; fall back to the sidecar
             # saved with the original file when the dataset handle is gone.
             try:
-                path = generate_chart(GenerateChartInput(**config)).html_path
+                path = _build_chart(GenerateChartInput(**config)).html_path
             except (ValueError, KeyError):
                 if not Path(record["file_path"]).with_suffix(".payload.json").exists():
                     raise
                 path = chart_html.render_from_sidecar(record["file_path"])
         elif artifact_type in ("csv", "excel", "pdf"):
             export_inp = ExportDatasetInput(**config)
-            path = export_dataset(export_inp).file_path
+            path = _build_export(export_inp).file_path
         else:  # report
             report_inp = GenerateReportInput(
                 title=config["title"],
                 sections=[ReportSection(**s) for s in config["sections"]],
                 filename_prefix=config.get("filename_prefix", "report"),
             )
-            path = generate_report(report_inp).file_path
+            path = _build_report(report_inp).file_path
 
         return RegenerateArtifactOutput(status="SUCCESS", artifact_type=artifact_type, file_path=path)
 
