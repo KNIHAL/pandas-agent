@@ -1,0 +1,36 @@
+---
+title: How it works
+description: The agent loop, the tool gateway and the tools behind it.
+---
+
+Causly Analyst is built around one agent. The agent loop is plain Python, written from scratch, with no CrewAI or LangChain dependency. The agent reasons; tools do the work.
+
+```text
+Question -> Agent loop -> Tool Gateway -> Tools
+                                          |- Connectors (data sources)
+                                          |- Data Catalog (where data lives)
+                                          |- Execution Backend (sandboxed pandas / numpy / DuckDB)
+                                          |- Investigation Engine (hypotheses, tests, evidence, findings)
+                                          `- Artifacts (charts, CSV, Excel, PDF, reports)
+```
+
+Every tool call goes through the **Tool Gateway**, which enforces permissions, limits and an audit trail.
+
+## What the model sees
+
+The model sees schemas and small results. It never sees a raw dataset. Rows are read and computed on your machine, and the figures in an answer come from deterministic code, not from the model.
+
+## Modules
+
+| Module | What it does |
+|---|---|
+| `agent_core` | The agent loop, context handling, and the Gemini, Claude and Groq providers (streaming, retry with backoff, friendly errors, cancellation) |
+| `tool_gateway` | Tool contracts, permissions, limits and audit |
+| `execution_backend` | Sandboxed code execution |
+| `data_catalog` | A SQLite map of where company data lives |
+| `connectors` | Data source connectors and data-quality checks |
+| `investigation_engine` | Hypothesis, test, evidence, finding, in a bounded loop |
+| `artifacts_visualization` | Charts, CSV, Excel and PDF export, and reports |
+| `settings` | Providers, system prompt, data-source mapping, saved connections |
+| `desktop_runtime` | The FastAPI sidecar that wires everything together |
+| `desktop-app` | The Tauri and Next.js app: Chat, Chats, Data, Artifacts, Settings |

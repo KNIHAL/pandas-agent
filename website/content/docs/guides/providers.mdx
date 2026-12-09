@@ -1,0 +1,29 @@
+---
+title: Providers
+description: Use your own Gemini, Claude or Groq API key.
+---
+
+Causly Analyst does not include a model. You bring an API key for one of these providers:
+
+- Gemini
+- Claude
+- Groq
+
+## Adding a key
+
+Open Settings, go to Providers, add the provider and its key, and set a default. The composer in Chat also has a model picker, so you can switch provider or model for the next message.
+
+Keys are encrypted at rest and are never returned by the API. The app only shows a masked placeholder.
+
+## Streaming and errors
+
+The answer streams token by token. If a provider returns a rate limit (429) or a server error (5xx), the app retries with backoff and shows the retry, and if it still fails it shows a plain error message instead of a stack trace.
+
+<Callout title="Still being verified">
+  Streaming for Groq, Claude and Gemini has been tested with simulated responses. It is still being
+  checked against the live APIs.
+</Callout>
+
+## System prompt
+
+The System Prompt tab in Settings holds your custom instructions. They are combined with a list of your data sources whenever you chat.

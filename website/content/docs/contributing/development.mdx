@@ -1,0 +1,40 @@
+---
+title: Development
+description: Run the tests and checks, and find your way around the repository.
+---
+
+## Tests and checks
+
+```bash
+pip install -r requirements.txt
+pytest                       # backend
+
+cd desktop-app
+npx tsc --noEmit             # frontend
+npx eslint src
+npm run build
+```
+
+798 backend tests pass; 16 are skipped because they need live database containers. The same checks run in CI on every pull request.
+
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| `agent_core`, `tool_gateway`, `execution_backend`, `data_catalog`, `connectors`, `investigation_engine`, `artifacts_visualization`, `settings` | The Python modules |
+| `desktop_runtime` | The FastAPI sidecar |
+| `desktop-app` | The Tauri and Next.js app |
+| `website` | This site (landing page and these docs) |
+| `docs` | Internal project docs: `OVERVIEW.md`, `STATUS.md`, `DECISIONS.md` and one folder per module |
+
+## This website
+
+The website is a separate Next.js app in `website/` with its own `package.json`. It is not part of the desktop app or of the installer.
+
+```bash
+cd website
+npm install
+npm run dev
+```
+
+Docs pages are MDX files in `website/content/docs`. The order of pages in a folder is set in its `meta.json`.

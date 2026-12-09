@@ -36,3 +36,22 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx eslint src
       - run: npm run build
+
+  website:
+    name: Website checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      # next typegen runs first: the layouts use Next's generated LayoutProps type
+      - run: npm run types:check
+      - run: npm run lint
+      - run: npm run build

@@ -1,0 +1,22 @@
+---
+title: Investigations
+description: How Causly Analyst turns a question into a finding with evidence.
+---
+
+A question does not get a single guess. The investigation engine runs a loop:
+
+1. **Hypothesis.** A possible explanation for what you asked about.
+2. **Test.** A computation that could support or reject it, run in the sandbox.
+3. **Evidence.** The result of the test, kept with the finding.
+4. **Finding.** What the evidence shows, reported with its supporting charts or tables.
+
+The loop is bounded. It runs inside a fixed budget instead of continuing without end, and you can press Stop at any time.
+
+## Reading a finding
+
+A finding is only as strong as its evidence. Check the steps the app shows while it works: each tool call is listed, so you can see which data was used and what was computed.
+
+<Callout title="Association is not cause">
+  A finding that two things move together does not show that one causes the other. The agent
+  should say so when that is the case.
+</Callout>

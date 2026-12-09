@@ -1,0 +1,46 @@
+---
+title: Installation
+description: Install the Windows app, or run Causly Analyst from source.
+---
+
+## Windows installer
+
+The first installer, version 0.1.0, is still being tested. When it is ready it will be published on the [Releases page](https://github.com/KNIHAL/causly-analyst/releases/latest).
+
+<Callout type="warn" title="macOS and Linux">
+  Not built yet. The script that packages the runtime only supports Windows today.
+</Callout>
+
+## Run from source
+
+You need Python 3.12 or newer. The desktop app also needs Node.js 20.9 or newer, and Rust to build the Tauri shell.
+
+```bash
+git clone https://github.com/KNIHAL/causly-analyst.git
+cd causly-analyst
+python -m venv .venv
+# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+pytest
+```
+
+### Run in the browser (development)
+
+Start the runtime in one terminal and the app in another.
+
+```bash
+python -m desktop_runtime.main     # terminal 1: http://127.0.0.1:8765, GET /health
+cd desktop-app
+npm install
+npm run dev                        # terminal 2: http://localhost:3000
+```
+
+### Run or build the desktop app (Windows)
+
+```powershell
+.\desktop-app\scripts\build-sidecar.ps1   # packages the Python runtime as the Tauri sidecar (slow the first time)
+cd desktop-app
+npx tauri dev                              # or: npx tauri build --bundles nsis
+```
+
+Rebuild the sidecar whenever the Python code changes.

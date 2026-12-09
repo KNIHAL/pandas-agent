@@ -1,0 +1,3 @@
+# Keep the website (Next.js landing page and docs) out of git archive exports,
+# which the sidecar build can use as its source. It is not part of any installer.
+website/ export-ignore
