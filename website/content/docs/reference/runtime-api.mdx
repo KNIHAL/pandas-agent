@@ -1,0 +1,31 @@
+---
+title: Runtime API
+description: The local HTTP API that the desktop app talks to.
+---
+
+The runtime is a FastAPI service on `http://127.0.0.1:8765`. The desktop app starts it with a per-launch access token; requests without the token get `401`.
+
+## Chat
+
+`POST /chat` streams Server-Sent Events. The event types are:
+
+| Event | Meaning |
+|---|---|
+| `token` | A piece of the answer text |
+| `retry` | The provider call is being retried |
+| `tool_call` | A tool call started |
+| `tool_result` | A tool call finished |
+| `final` | The run is complete |
+| `error` | The run failed |
+
+Closing the request stops the run.
+
+## Other endpoints
+
+| Area | Endpoints |
+|---|---|
+| Data folder | `/data-folder`, `/data-folder/files`, `/data-folder/preview` |
+| Artifacts | `/artifacts` |
+| Connections | `/connections` |
+| Settings | `/settings/...` |
+| Health | `GET /health` |

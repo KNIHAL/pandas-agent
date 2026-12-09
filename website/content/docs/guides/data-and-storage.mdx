@@ -1,0 +1,24 @@
+---
+title: Data and storage
+description: Where Causly Analyst keeps settings and data, and the environment variables that change it.
+---
+
+## Where things are stored
+
+Settings, catalogs and the default data folder live in `~/.causly-analyst`. If you used the app when it was called Panda Agent, an existing `~/.panda-agent` folder is moved there the first time the app starts.
+
+## Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `CAUSLY_APP_DIR` | Use this folder instead of `~/.causly-analyst` |
+| `CAUSLY_DATA_DIR` | Use this folder as the data folder |
+| `CAUSLY_RUNTIME_TOKEN` | Require this access token on every request (the desktop app sets it itself) |
+| `CAUSLY_ALLOWED_ORIGINS` | Extra browser origins allowed by CORS, comma separated |
+| `CAUSLY_ALLOWED_HOSTS` | Extra Host header values accepted, comma separated |
+| `CAUSLY_SECRET_KEY` | A Fernet key to encrypt secrets with, instead of the credential store |
+| `CAUSLY_PARENT_PID` | Exit when this process exits (the desktop app sets it itself) |
+
+## A stale runtime
+
+An older version of the runtime can keep running and hold port 8765, because it has no parent watch. If the app cannot start its runtime, close the old one and try again.

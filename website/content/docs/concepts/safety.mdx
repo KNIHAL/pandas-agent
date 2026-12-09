@@ -1,0 +1,23 @@
+---
+title: Safety model
+description: What the code sandbox allows and blocks, and how the local runtime is protected.
+---
+
+## The code sandbox
+
+Code that the agent writes runs in the execution backend, not in your process.
+
+- Allowed imports are limited to pandas, numpy, matplotlib and DuckDB.
+- Shell, subprocess, network access, secrets and package installs are blocked.
+- Code is checked by an AST validator, then run in a subprocess with a timeout and a memory limit.
+
+## The local runtime
+
+- It listens on `127.0.0.1` only, accepts only the app's own browser origins (a CORS allowlist), and accepts only `127.0.0.1` or `localhost` as the Host header. A web page or a DNS-rebinding trick cannot use it.
+- The desktop app starts the runtime with a random access token that changes on every launch. Requests without it get `401`.
+- Provider API keys and data-source credentials are encrypted in the settings database. The key lives in the operating system's credential store, with a key file next to the database as the fallback. The API never returns a secret, only a masked placeholder.
+- The runtime exits when the app that started it exits.
+
+## What leaves your machine
+
+Your keys and data stay on your machine. The model provider you chose receives the prompt, which contains schemas and small results, but not your raw tables.

@@ -1,0 +1,27 @@
+---
+title: Connectors
+description: The data sources Causly Analyst can read, and how well each one is tested.
+---
+
+## Supported sources
+
+CSV, Excel, PostgreSQL, MySQL, Snowflake, BigQuery, Google Analytics 4, Mixpanel, Stripe, Shopify, WooCommerce, Salesforce, HubSpot, QuickBooks, Notion, Slack, Google Drive and Microsoft Teams.
+
+## Adding data
+
+- **CSV and Excel** files are read from your data folder. Put files there, or upload them on the Data page.
+- **Everything else** is added on the Data page, under Connections. Saved connections keep their credentials encrypted.
+
+## How well tested is each one?
+
+<Callout type="warn" title="Some connectors are not verified on live accounts">
+  CSV and PostgreSQL are tested against real data. Most of the other connectors have only been
+  tested against mocked APIs, and still need checks with live accounts. If one misbehaves with your
+  account, please [open an issue](https://github.com/KNIHAL/causly-analyst/issues).
+</Callout>
+
+Old Excel files (`.xls`) need the `xlrd` package, which is not installed by default.
+
+## Data-quality checks
+
+The connectors module also includes data-quality check functions that the agent can use before it trusts a dataset.

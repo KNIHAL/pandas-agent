@@ -1,0 +1,42 @@
+---
+title: Introduction
+description: What Causly Analyst is and where to start.
+---
+
+Causly Analyst is an open-source desktop AI data analyst. You connect your data, ask a question, and it investigates the way a human analyst would: it forms a hypothesis, tests it with real computation, collects evidence, and reports a finding with charts and reports.
+
+<Callout title="In active development">
+  The backend and the desktop app are built, and the first Windows installer is being tested. The
+  [status page in the repository](https://github.com/KNIHAL/causly-analyst/blob/main/docs/STATUS.md)
+  lists what is done and what is left.
+</Callout>
+
+## What makes it different
+
+- **One brain, many hands.** A single agent reasons and tools do the work. There is no multi-agent framework.
+- **The model never sees your raw tables.** It sees schemas and small results.
+- **Numbers come from code.** pandas, numpy and DuckDB compute every figure, not the model.
+- **You bring the key.** Gemini, Claude or Groq. There is no hosted service and no local model.
+
+## Where to go next
+
+<Cards>
+  <Card title="Install it" href="/docs/getting-started/installation">
+    Windows installer, or run from source.
+  </Card>
+  <Card title="Ask your first question" href="/docs/getting-started/first-question">
+    Add a key, add data, ask.
+  </Card>
+  <Card title="How it works" href="/docs/concepts/how-it-works">
+    The agent loop, the tool gateway and the tools.
+  </Card>
+  <Card title="Safety model" href="/docs/concepts/safety">
+    What the sandbox allows and blocks.
+  </Card>
+  <Card title="Connectors" href="/docs/guides/connectors">
+    The data sources it can read.
+  </Card>
+  <Card title="Runtime API" href="/docs/reference/runtime-api">
+    Endpoints and streamed events.
+  </Card>
+</Cards>

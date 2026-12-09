@@ -6,3 +6,6 @@ tool_gateway/audit_log.jsonl
 /charts/
 /exports/
 artifacts_visualization/artifacts.db
+.next/
+node_modules/
+/build/
