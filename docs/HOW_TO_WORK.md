@@ -43,4 +43,5 @@ reading more files "just in case."
 
 ## Module list
 agent-core, tool-gateway, execution-backend, data-catalog, connectors,
-investigation-engine, artifacts-visualization, desktop-app, landing-page
+investigation-engine, artifacts-visualization, settings, desktop-runtime, desktop-app,
+landing-page (code is in website/, docs folder name kept)

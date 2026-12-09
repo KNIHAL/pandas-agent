@@ -1,6 +1,6 @@
 last updated: 2026-09-21
 
-# Panda Agent -- Overview
+# Causly Analyst -- Overview
 
 ## What
 Open-source **Desktop AI Data Analyst**. Not a CSV cleaner -- it connects to real
@@ -23,7 +23,7 @@ evidence-based answers with artifacts (charts/reports/datasets).
 - Investigation Engine -- hypothesis -> test -> evidence -> finding
 - Artifacts & Visualization -- charts/CSV/Excel/PDF/reports
 - Desktop App -- Tauri + Next.js UI, Python runtime bundled, cross-platform (Win/Mac/Linux) with auto-update
-- Landing Page -- static site (no web app), where users download the desktop app / CLI / GitHub package
+- Website -- Next.js 16 app in `website/` (landing page + public docs with Fumadocs). Separate package.json, never bundled into the installer.
 
 ## Explicitly NOT building (V1)
 Multi-agent system, autonomous operator, CRM, local LLM, local vector DB,

@@ -4,7 +4,7 @@
 
 > **Status: in active development.** The backend is built and tested, and the desktop app (Tauri + Next.js) has its main pages. See [docs/STATUS.md](docs/STATUS.md) for the live per-module status and what is left.
 >
-> Causly Analyst was called Panda Agent until December 2026. The GitHub repository and a few internal names have not been renamed yet.
+> Causly Analyst was called Panda Agent until December 2026. Old links to the pandas-agent repository still redirect here.
 
 ## Why Causly Analyst
 
@@ -68,8 +68,8 @@ The local runtime is protected too:
 Requires Python 3.12 or newer. The desktop app additionally needs Node.js 20.9 or newer, and Rust to build the Tauri shell.
 
 ```bash
-git clone https://github.com/KNIHAL/pandas-agent.git
-cd pandas-agent
+git clone https://github.com/KNIHAL/causly-analyst.git
+cd causly-analyst
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
@@ -122,6 +122,8 @@ Settings, catalogs and the default data folder live in `~/.causly-analyst` (an e
 ## Project docs
 
 Everything is documented per module in [docs/](docs/): `OVERVIEW.md`, `STATUS.md`, `DECISIONS.md`, and `modules/<name>/{spec,tasks,progress}.md`.
+
+The public website (landing page and user docs) is a separate Next.js app in [website/](website/). It is not part of the installer.
 
 ## Not in V1
 
