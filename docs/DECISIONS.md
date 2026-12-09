@@ -29,3 +29,14 @@ last updated: 2026-09-23
 - 2026-12-07 -- Data-source connections: one connection per connector type, form fields come from a catalog, nothing is saved unless the connection works, secrets never leave the runtime (masked in the API, redacted in error messages). Lives on the Data page, not a new sidebar item.
 - 2026-12-07 -- Runtime access control: CORS allowlist instead of "*", Host check against DNS rebinding, and an optional per-launch access token (unset in plain web development). Secrets in the settings DB are encrypted (Fernet); the key is in the OS credential store, with a key file as fallback.
 - 2026-12-07 -- The runtime exits when the process in CAUSLY_PARENT_PID exits, and the shell kills the sidecar's whole process tree. Why: a PyInstaller one-file sidecar is two processes and killing one left the runtime holding port 8765 with a stale token.
+- 2026-12-08 -- The GitHub repository was renamed from pandas-agent to causly-analyst (old URLs redirect). README, docs titles and the connectors docstring now use Causly Analyst; the ~/.panda-agent migration code and its tests keep the old name on purpose.
+- 2026-12-09 -- The public website is a separate Next.js 16 app in website/ (landing page plus user docs with Fumadocs), not a static page and not part of the desktop app. Why: a proper docs site and landing page need a real app, and users must never download its weight. Guards: its own package.json, Tauri bundles only desktop-app/out and the sidecar, .gitattributes has website/ export-ignore, node_modules and .next are gitignored.
+- 2026-12-09 -- First brand mark: a dot leading to a ring on the vermilion accent (cause to effect). Used for the website icon, apple icon and social cover image. Desktop app icons not changed yet.
+
+## 2026-12-09: domain, launch order, release deferred
+- domain: analyst.causly.in (site SEO, sitemap, robots, JSON-LD done)
+- logo approved for now; used in website and desktop app (may change later)
+- launch order: commit/PRs -> full E2E test day -> fixes/features -> pandasbench -> installer/signing/notices -> v0.1.0 + public launch
+- GitHub release deferred; GIF/demo video only after full testing and release
+- install command name decided at release phase (reserve npm/PyPI names causly-analyst early)
+
