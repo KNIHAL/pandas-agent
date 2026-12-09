@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 import RuntimeBoot from "@/components/RuntimeBoot";
@@ -28,7 +29,7 @@ export const metadata: Metadata = {
 // Sets the theme before first paint so there is no light/dark flash.
 const themeScript = `try{document.documentElement.dataset.theme=localStorage.getItem("causly-theme")||"light"}catch(e){}`;
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
