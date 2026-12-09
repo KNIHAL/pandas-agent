@@ -1,0 +1,22 @@
+name: Connector report
+description: A data connector fails or needs testing on real data
+labels: [connector]
+body:
+  - type: input
+    id: connector
+    attributes:
+      label: Connector
+      placeholder: e.g. PostgreSQL, BigQuery
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Server version, hosted or local. No passwords or keys.
