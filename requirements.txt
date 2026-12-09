@@ -36,6 +36,6 @@ reportlab>=5.0.0
 
 # desktop-app runtime
 fastapi>=0.115.0
-uvicorn>=0.32.0
+uvicorn>=0.55.0
 cryptography>=42.0.0
 keyring>=25.0.0
