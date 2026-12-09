@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
+import LogoMark from "../LogoMark";
 import { SidebarItem } from "./SidebarItem";
 import ThemeToggle from "./ThemeToggle";
 import {
@@ -35,9 +36,7 @@ export function Sidebar() {
       >
         {/* Brand */}
         <div className="flex h-16 shrink-0 items-center gap-3 px-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-text-primary font-display text-xl leading-none text-background">
-            C
-          </span>
+          <LogoMark size={40} />
         </div>
 
         <nav className="flex flex-1 flex-col gap-1 p-3">
